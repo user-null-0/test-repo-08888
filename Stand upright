@@ -3965,7 +3965,7 @@ do
             end
         else
             dkau.hovering = true
-            rootPart.CFrame = CFrame.new(targetPart.Position + Vector3.new(0, 50, 0))
+            rootPart.CFrame = CFrame.new(targetPart.Position + Vector3.new(0, 80, 0))
             rootPart.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
             rootPart.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
         end
