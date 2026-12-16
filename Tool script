@@ -1,0 +1,731 @@
+-- Tool Abuser V13 (Compact Layout & Custom Sound Update)
+local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+
+-- ====================================================================
+-- CONFIGURATION: Swap out the ID below with your custom Roblox sound ID
+local LOAD_SOUND_ID = "rbxassetid://6076241908" 
+-- ====================================================================
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui", 10)
+
+if not playerGui then return end
+
+if playerGui:FindFirstChild("FancyToolSpammer") then
+    playerGui.FancyToolSpammer:Destroy()
+end
+
+if Lighting:FindFirstChild("ToolAbuserBlur") then
+    Lighting.ToolAbuserBlur:Destroy()
+end
+
+-- --- Main GUI Container ---
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "FancyToolSpammer"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = playerGui
+
+-- --- Anti-Multitouch Dragging Logic ---
+local function makeDraggable(frame)
+    local dragging = false
+    local dragInput = nil
+    local dragStart = nil
+    local startPos = nil
+
+    frame.InputBegan:Connect(function(input)
+        if not dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            dragging = true
+            dragInput = input
+            dragStart = input.Position
+            startPos = frame.Position
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            local delta = input.Position - dragStart
+            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input == dragInput then
+            dragging = false
+            dragInput = nil
+        end
+    end)
+end
+
+-- --- Main Window UI (Shrunken / Compact Sizing) ---
+local MainFrame = Instance.new("Frame", ScreenGui)
+MainFrame.Size = UDim2.new(0, 210, 0, 275) -- Reduced width from 240 to 210, height from 330 to 275
+MainFrame.Position = UDim2.new(0.5, -105, 0.5, -137)
+MainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+MainFrame.BorderSizePixel = 0
+MainFrame.Visible = false 
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 8)
+
+local MainStroke = Instance.new("UIStroke", MainFrame)
+MainStroke.Color = Color3.fromRGB(55, 60, 68)
+MainStroke.Thickness = 1.2
+makeDraggable(MainFrame)
+
+-- Title Bar
+local TitleBar = Instance.new("Frame", MainFrame)
+TitleBar.Size = UDim2.new(1, 0, 0, 28)
+TitleBar.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+TitleBar.BorderSizePixel = 0
+local TitleCorner = Instance.new("UICorner", TitleBar)
+TitleCorner.CornerRadius = UDim.new(0, 8)
+
+local CleanFrame = Instance.new("Frame", TitleBar)
+CleanFrame.Size = UDim2.new(1, 0, 0, 6)
+CleanFrame.Position = UDim2.new(0, 0, 1, -6)
+CleanFrame.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+CleanFrame.BorderSizePixel = 0
+
+local TitleText = Instance.new("TextLabel", TitleBar)
+TitleText.Size = UDim2.new(1, -60, 1, 0)
+TitleText.Position = UDim2.new(0, 10, 0, 0)
+TitleText.Text = "Tool abuser"
+TitleText.TextColor3 = Color3.fromRGB(240, 240, 240)
+TitleText.Font = Enum.Font.GothamBold
+TitleText.TextSize = 11
+TitleText.TextXAlignment = Enum.TextXAlignment.Left
+TitleText.BackgroundTransparency = 1
+
+-- Control Buttons
+local CloseBtn = Instance.new("TextButton", TitleBar)
+CloseBtn.Size = UDim2.new(0, 26, 0, 28)
+CloseBtn.Position = UDim2.new(1, -26, 0, 0)
+CloseBtn.Text = "×"
+CloseBtn.TextColor3 = Color3.fromRGB(200, 200, 200)
+CloseBtn.Font = Enum.Font.Gotham
+CloseBtn.TextSize = 18
+CloseBtn.BackgroundTransparency = 1
+
+local MinBtn = Instance.new("TextButton", TitleBar)
+MinBtn.Size = UDim2.new(0, 26, 0, 28)
+MinBtn.Position = UDim2.new(1, -52, 0, 0)
+MinBtn.Text = "−"
+MinBtn.TextColor3 = Color3.fromRGB(200, 200, 200)
+MinBtn.Font = Enum.Font.Gotham
+MinBtn.TextSize = 14
+MinBtn.BackgroundTransparency = 1
+
+-- --- UI Content Elements ---
+
+-- ROW 1: Instant Interaction Toggle
+local InteractionLabel = Instance.new("TextLabel", MainFrame)
+InteractionLabel.Size = UDim2.new(0, 110, 0, 20)
+InteractionLabel.Position = UDim2.new(0, 12, 0, 36)
+InteractionLabel.Text = "Instant Interaction"
+InteractionLabel.TextColor3 = Color3.fromRGB(190, 190, 190)
+InteractionLabel.Font = Enum.Font.GothamMedium
+InteractionLabel.TextSize = 11
+InteractionLabel.TextXAlignment = Enum.TextXAlignment.Left
+InteractionLabel.BackgroundTransparency = 1
+
+local InteractionTrack = Instance.new("TextButton", MainFrame)
+InteractionTrack.Size = UDim2.new(0, 40, 0, 20)
+InteractionTrack.Position = UDim2.new(1, -52, 0, 36)
+InteractionTrack.BackgroundColor3 = Color3.fromRGB(55, 55, 55)
+InteractionTrack.Text = ""
+Instance.new("UICorner", InteractionTrack).CornerRadius = UDim.new(1, 0)
+local InteractionStroke = Instance.new("UIStroke", InteractionTrack)
+InteractionStroke.Color = Color3.fromRGB(65, 65, 65)
+InteractionStroke.Thickness = 1
+
+local InteractionThumb = Instance.new("Frame", InteractionTrack)
+InteractionThumb.Size = UDim2.new(0, 14, 0, 14)
+InteractionThumb.Position = UDim2.new(0, 3, 0.5, -7)
+InteractionThumb.BackgroundColor3 = Color3.fromRGB(220, 220, 220)
+Instance.new("UICorner", InteractionThumb).CornerRadius = UDim.new(1, 0)
+
+-- ROW 2: Tool Spammer Toggle
+local ToggleLabel = Instance.new("TextLabel", MainFrame)
+ToggleLabel.Size = UDim2.new(0, 110, 0, 20)
+ToggleLabel.Position = UDim2.new(0, 12, 0, 62)
+ToggleLabel.Text = "Tool Spammer"
+ToggleLabel.TextColor3 = Color3.fromRGB(190, 190, 190)
+ToggleLabel.Font = Enum.Font.GothamMedium
+ToggleLabel.TextSize = 11
+ToggleLabel.TextXAlignment = Enum.TextXAlignment.Left
+ToggleLabel.BackgroundTransparency = 1
+
+local SwitchTrack = Instance.new("TextButton", MainFrame)
+SwitchTrack.Size = UDim2.new(0, 40, 0, 20)
+SwitchTrack.Position = UDim2.new(1, -52, 0, 62)
+SwitchTrack.BackgroundColor3 = Color3.fromRGB(55, 55, 55)
+SwitchTrack.Text = ""
+Instance.new("UICorner", SwitchTrack).CornerRadius = UDim.new(1, 0)
+local SwitchStroke = Instance.new("UIStroke", SwitchTrack)
+SwitchStroke.Color = Color3.fromRGB(65, 65, 65)
+SwitchStroke.Thickness = 1
+
+local SwitchThumb = Instance.new("Frame", SwitchTrack)
+SwitchThumb.Size = UDim2.new(0, 14, 0, 14)
+SwitchThumb.Position = UDim2.new(0, 3, 0.5, -7)
+SwitchThumb.BackgroundColor3 = Color3.fromRGB(220, 220, 220)
+Instance.new("UICorner", SwitchThumb).CornerRadius = UDim.new(1, 0)
+
+-- ROW 3: Spam Equip Toggle
+local EquipLabel = Instance.new("TextLabel", MainFrame)
+EquipLabel.Size = UDim2.new(0, 110, 0, 20)
+EquipLabel.Position = UDim2.new(0, 12, 0, 88)
+EquipLabel.Text = "Spam Equip"
+EquipLabel.TextColor3 = Color3.fromRGB(190, 190, 190)
+EquipLabel.Font = Enum.Font.GothamMedium
+EquipLabel.TextSize = 11
+EquipLabel.TextXAlignment = Enum.TextXAlignment.Left
+EquipLabel.BackgroundTransparency = 1
+
+local EquipTrack = Instance.new("TextButton", MainFrame)
+EquipTrack.Size = UDim2.new(0, 40, 0, 20)
+EquipTrack.Position = UDim2.new(1, -52, 0, 88)
+EquipTrack.BackgroundColor3 = Color3.fromRGB(55, 55, 55)
+EquipTrack.Text = ""
+Instance.new("UICorner", EquipTrack).CornerRadius = UDim.new(1, 0)
+local EquipStroke = Instance.new("UIStroke", EquipTrack)
+EquipStroke.Color = Color3.fromRGB(65, 65, 65)
+EquipStroke.Thickness = 1
+
+local EquipThumb = Instance.new("Frame", EquipTrack)
+EquipThumb.Size = UDim2.new(0, 14, 0, 14)
+EquipThumb.Position = UDim2.new(0, 3, 0.5, -7)
+EquipThumb.BackgroundColor3 = Color3.fromRGB(220, 220, 220)
+Instance.new("UICorner", EquipThumb).CornerRadius = UDim.new(1, 0)
+
+-- ROW 4: Equip Mode Selector
+local ModeBtn = Instance.new("TextButton", MainFrame)
+ModeBtn.Size = UDim2.new(1, -24, 0, 20)
+ModeBtn.Position = UDim2.new(0, 12, 0, 114)
+ModeBtn.Text = "Mode: Swap Tools"
+ModeBtn.Font = Enum.Font.GothamBold
+ModeBtn.TextSize = 10
+ModeBtn.TextColor3 = Color3.fromRGB(180, 180, 180)
+ModeBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+ModeBtn.BorderSizePixel = 0
+Instance.new("UICorner", ModeBtn).CornerRadius = UDim.new(0, 4)
+local ModeStroke = Instance.new("UIStroke", ModeBtn)
+ModeStroke.Color = Color3.fromRGB(50, 50, 50)
+
+-- ROW 5: Remove All Tools Action Button
+local RemoveBtn = Instance.new("TextButton", MainFrame)
+RemoveBtn.Size = UDim2.new(1, -24, 0, 20)
+RemoveBtn.Position = UDim2.new(0, 12, 0, 138)
+RemoveBtn.Text = "Remove All Tools"
+RemoveBtn.Font = Enum.Font.GothamBold
+RemoveBtn.TextSize = 10
+RemoveBtn.TextColor3 = Color3.fromRGB(255, 110, 110)
+RemoveBtn.BackgroundColor3 = Color3.fromRGB(40, 30, 30)
+RemoveBtn.BorderSizePixel = 0
+Instance.new("UICorner", RemoveBtn).CornerRadius = UDim.new(0, 4)
+local RemoveStroke = Instance.new("UIStroke", RemoveBtn)
+RemoveStroke.Color = Color3.fromRGB(75, 45, 45)
+
+-- ROW 6: Delete Held Tool Action Button
+local DeleteHeldBtn = Instance.new("TextButton", MainFrame)
+DeleteHeldBtn.Size = UDim2.new(1, -24, 0, 20)
+DeleteHeldBtn.Position = UDim2.new(0, 12, 0, 162)
+DeleteHeldBtn.Text = "Delete Held Tool"
+DeleteHeldBtn.Font = Enum.Font.GothamBold
+DeleteHeldBtn.TextSize = 10
+DeleteHeldBtn.TextColor3 = Color3.fromRGB(255, 140, 50)
+DeleteHeldBtn.BackgroundColor3 = Color3.fromRGB(45, 35, 25)
+DeleteHeldBtn.BorderSizePixel = 0
+Instance.new("UICorner", DeleteHeldBtn).CornerRadius = UDim.new(0, 4)
+local DeleteHeldStroke = Instance.new("UIStroke", DeleteHeldBtn)
+DeleteHeldStroke.Color = Color3.fromRGB(85, 55, 35)
+
+-- ROW 7: Drop All Items Action Button
+local DropAllBtn = Instance.new("TextButton", MainFrame)
+DropAllBtn.Size = UDim2.new(1, -24, 0, 20)
+DropAllBtn.Position = UDim2.new(0, 12, 0, 186)
+DropAllBtn.Text = "Drop All Items (FE Sync)"
+DropAllBtn.Font = Enum.Font.GothamBold
+DropAllBtn.TextSize = 10
+DropAllBtn.TextColor3 = Color3.fromRGB(100, 200, 255)
+DropAllBtn.BackgroundColor3 = Color3.fromRGB(30, 38, 48)
+DropAllBtn.BorderSizePixel = 0
+Instance.new("UICorner", DropAllBtn).CornerRadius = UDim.new(0, 4)
+local DropAllStroke = Instance.new("UIStroke", DropAllBtn)
+DropAllStroke.Color = Color3.fromRGB(45, 65, 90)
+
+-- ROW 8: Tool Visualizer Counter Display
+local VisualizerLabel = Instance.new("TextLabel", MainFrame)
+VisualizerLabel.Size = UDim2.new(1, -24, 0, 20)
+VisualizerLabel.Position = UDim2.new(0, 12, 0, 212)
+VisualizerLabel.Text = "Tools Detected: Calculating..."
+VisualizerLabel.TextColor3 = Color3.fromRGB(160, 210, 255)
+VisualizerLabel.Font = Enum.Font.GothamMedium
+VisualizerLabel.TextSize = 11
+VisualizerLabel.TextXAlignment = Enum.TextXAlignment.Center
+VisualizerLabel.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+VisualizerLabel.BorderSizePixel = 0
+Instance.new("UICorner", VisualizerLabel).CornerRadius = UDim.new(0, 4)
+local VisualizerStroke = Instance.new("UIStroke", VisualizerLabel)
+VisualizerStroke.Color = Color3.fromRGB(45, 50, 60)
+
+-- ROW 9: Speed Configuration
+local SpeedLabel = Instance.new("TextLabel", MainFrame)
+SpeedLabel.Size = UDim2.new(0, 110, 0, 20)
+SpeedLabel.Position = UDim2.new(0, 12, 0, 242)
+SpeedLabel.Text = "Spam Delay (s)"
+SpeedLabel.TextColor3 = Color3.fromRGB(190, 190, 190)
+SpeedLabel.Font = Enum.Font.GothamMedium
+SpeedLabel.TextSize = 11
+SpeedLabel.TextXAlignment = Enum.TextXAlignment.Left
+SpeedLabel.BackgroundTransparency = 1
+
+local SpeedBox = Instance.new("TextBox", MainFrame)
+SpeedBox.Size = UDim2.new(0, 50, 0, 20)
+SpeedBox.Position = UDim2.new(1, -62, 0, 242)
+SpeedBox.Text = "0.1"
+SpeedBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+SpeedBox.Font = Enum.Font.GothamBold
+SpeedBox.TextSize = 11
+SpeedBox.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+Instance.new("UICorner", SpeedBox).CornerRadius = UDim.new(0, 4)
+local BoxStroke = Instance.new("UIStroke", SpeedBox)
+BoxStroke.Color = Color3.fromRGB(50, 50, 50)
+
+-- Original Unchanged Open Button Widget (Maintained Original Dimensions)
+local OpenBtn = Instance.new("TextButton", ScreenGui)
+OpenBtn.Size = UDim2.new(0, 45, 0, 45)
+OpenBtn.Position = UDim2.new(0, 20, 0.5, -22)
+OpenBtn.Text = "+"
+OpenBtn.Font = Enum.Font.Gotham
+OpenBtn.TextSize = 28
+OpenBtn.TextColor3 = Color3.fromRGB(240, 240, 240)
+OpenBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+OpenBtn.Visible = false
+Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(1, 0)
+local OpenStroke = Instance.new("UIStroke", OpenBtn)
+OpenStroke.Color = Color3.fromRGB(60, 60, 60)
+OpenStroke.Thickness = 1.5
+makeDraggable(OpenBtn)
+
+
+-- --- Core States & Dynamic Cache ---
+local isSpamming = false
+local isSpamEquipping = false
+local instantInteractionActive = false
+local currentEquipMode = "Swap" 
+local originalHoldDurations = {} 
+local tweenInfo = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+-- --- Toggle Visual Handling Logic ---
+local function updateToggleVisual(track, thumb, stroke, state)
+    local targetPos = state and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+    local targetColor = state and Color3.fromRGB(0, 180, 100) or Color3.fromRGB(55, 55, 55)
+    local targetStroke = state and Color3.fromRGB(0, 210, 120) or Color3.fromRGB(65, 65, 65)
+    
+    TweenService:Create(thumb, tweenInfo, {Position = targetPos}):Play()
+    TweenService:Create(track, tweenInfo, {BackgroundColor3 = targetColor}):Play()
+    TweenService:Create(stroke, tweenInfo, {Color = targetStroke}):Play()
+end
+
+local function sendClassicNotification(title, desc)
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = title,
+            Text = desc,
+            Duration = 3
+        })
+    end)
+end
+
+-- --- Dynamic Live Tool Visualizer Logic ---
+task.spawn(function()
+    while true do
+        local count = 0
+        local backpack = player:FindFirstChild("Backpack")
+        local character = player.Character
+        
+        if backpack then
+            for _, child in ipairs(backpack:GetChildren()) do
+                if child:IsA("Tool") then count = count + 1 end
+            end
+        end
+        if character then
+            for _, child in ipairs(character:GetChildren()) do
+                if child:IsA("Tool") then count = count + 1 end
+            end
+        end
+        
+        VisualizerLabel.Text = "Tools Detected: " .. tostring(count)
+        task.wait(0.2)
+    end
+end)
+
+-- --- Instant Interaction Logic ---
+local function instantPrompt(prompt)
+    if prompt:IsA("ProximityPrompt") then
+        if originalHoldDurations[prompt] == nil then
+            originalHoldDurations[prompt] = prompt.HoldDuration
+        end
+        if instantInteractionActive then
+            prompt.HoldDuration = 0
+        end
+    end
+end
+
+local function toggleInstantInteraction(state)
+    instantInteractionActive = state
+    updateToggleVisual(InteractionTrack, InteractionThumb, InteractionStroke, state)
+    
+    if state then
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            instantPrompt(obj)
+        end
+    else
+        for prompt, originalDuration in pairs(originalHoldDurations) do
+            if prompt and prompt.Parent then
+                pcall(function() prompt.HoldDuration = originalDuration end)
+            end
+        end
+    end
+end
+
+workspace.DescendantAdded:Connect(function(obj)
+    if instantInteractionActive then
+        instantPrompt(obj)
+    end
+end)
+
+-- --- Button Triggers & Setup ---
+CloseBtn.MouseButton1Click:Connect(function() ScreenGui:Destroy() end)
+MinBtn.MouseButton1Click:Connect(function() MainFrame.Visible = false; OpenBtn.Visible = true end)
+OpenBtn.MouseButton1Click:Connect(function() MainFrame.Visible = true; OpenBtn.Visible = false end)
+
+InteractionTrack.MouseButton1Click:Connect(function() toggleInstantInteraction(not instantInteractionActive) end)
+SwitchTrack.MouseButton1Click:Connect(function() isSpamming = not isSpamming; updateToggleVisual(SwitchTrack, SwitchThumb, SwitchStroke, isSpamming) end)
+EquipTrack.MouseButton1Click:Connect(function() isSpamEquipping = not isSpamEquipping; updateToggleVisual(EquipTrack, EquipThumb, EquipStroke, isSpamEquipping) end)
+
+ModeBtn.MouseButton1Click:Connect(function()
+    if currentEquipMode == "Swap" then
+        currentEquipMode = "EquipUnequip"
+        ModeBtn.Text = "Mode: Equip & Unequip"
+    else
+        currentEquipMode = "Swap"
+        ModeBtn.Text = "Mode: Swap Tools"
+    end
+end)
+
+RemoveBtn.MouseButton1Click:Connect(function()
+    local character = player.Character
+    local backpack = player:FindFirstChild("Backpack")
+    local count = 0
+    
+    if character then
+        for _, child in ipairs(character:GetChildren()) do
+            if child:IsA("Tool") then pcall(function() child:Destroy() end) count = count + 1 end
+        end
+    end
+    if backpack then
+        for _, child in ipairs(backpack:GetChildren()) do
+            if child:IsA("Tool") then pcall(function() child:Destroy() end) count = count + 1 end
+        end
+    end
+    sendClassicNotification("Inventory Cleared", "Successfully removed " .. tostring(count) .. " tools.")
+end)
+
+DeleteHeldBtn.MouseButton1Click:Connect(function()
+    local character = player.Character
+    local heldTool = nil
+    
+    if character then
+        for _, child in ipairs(character:GetChildren()) do
+            if child:IsA("Tool") then heldTool = child break end
+        end
+    end
+    
+    if heldTool then
+        local toolName = heldTool.Name
+        pcall(function() heldTool:Destroy() end)
+        sendClassicNotification("Tool Deleted", "Successfully deleted: " .. toolName)
+    else
+        sendClassicNotification("Inventory Error", "You must be holding a tool to delete it!")
+    end
+end)
+
+-- --- Infinite Yield Style Mass-Drop Logic ---
+DropAllBtn.MouseButton1Click:Connect(function()
+    local character = player.Character
+    local backpack = player:FindFirstChild("Backpack")
+    local hrp = character and character:FindFirstChild("HumanoidRootPart")
+    
+    if not character or not backpack or not hrp then 
+        sendClassicNotification("Drop Error", "Character must be fully loaded to drop!")
+        return 
+    end
+    
+    local toolsToDrop = {}
+    
+    for _, child in ipairs(character:GetChildren()) do
+        if child:IsA("Tool") then 
+            table.insert(toolsToDrop, child) 
+        end
+    end
+    
+    for _, child in ipairs(backpack:GetChildren()) do
+        if child:IsA("Tool") then 
+            table.insert(toolsToDrop, child)
+            pcall(function() child.Parent = character end)
+        end
+    end
+    
+    if #toolsToDrop == 0 then
+        sendClassicNotification("Inventory Error", "No dropable items inside inventory!")
+        return
+    end
+    
+    task.spawn(function()
+        task.wait() 
+        
+        local droppedCount = 0
+        for index, tool in ipairs(toolsToDrop) do
+            if tool and tool.Parent == character then
+                pcall(function()
+                    tool.Parent = workspace
+                    
+                    local xOffset = math.random(-4, 4)
+                    local zOffset = math.random(-4, 4)
+                    local targetPos = hrp.Position + Vector3.new(xOffset, 1.5, zOffset)
+                    
+                    if tool:FindFirstChild("Handle") and tool.Handle:IsA("BasePart") then
+                        tool.Handle.CFrame = CFrame.new(targetPos)
+                    else
+                        tool:MoveTo(targetPos)
+                    end
+                end)
+                droppedCount = droppedCount + 1
+                
+                if index % 6 == 0 then
+                    task.wait()
+                end
+            end
+        end
+        sendClassicNotification("FE Drop Complete", "Instantly dropped " .. tostring(droppedCount) .. " items for all players.")
+    end)
+end)
+
+-- --- LOOP 1: Tool Spammer Activating Loop ---
+task.spawn(function()
+    while true do
+        task.wait(0.05)
+        if isSpamming then
+            local character = player.Character
+            local backpack = player:FindFirstChild("Backpack")
+            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+            local toolsToSpam = {}
+            
+            if character then
+                for _, child in ipairs(character:GetChildren()) do
+                    if child:IsA("Tool") then table.insert(toolsToSpam, child) end
+                end
+            end
+            if backpack then
+                for _, child in ipairs(backpack:GetChildren()) do
+                    if child:IsA("Tool") then table.insert(toolsToSpam, child) end
+                end
+            end
+            
+            if #toolsToSpam > 0 and humanoid and humanoid.Health > 0 then
+                local userDelay = tonumber(SpeedBox.Text) or 0.1
+                for _, tool in ipairs(toolsToSpam) do
+                    if not isSpamming then break end
+                    pcall(function()
+                        if tool.Parent == backpack then humanoid:EquipTool(tool) end
+                        tool:Activate()
+                    end)
+                end
+                task.wait(userDelay)
+            else
+                isSpamming = false
+                updateToggleVisual(SwitchTrack, SwitchThumb, SwitchStroke, false)
+                sendClassicNotification("Inventory Error", "No tools detected to spam-activate!")
+                task.wait(1)
+            end
+        end
+    end
+end)
+
+-- --- LOOP 2: Spam Equip / Unequip Dynamic Loop ---
+task.spawn(function()
+    while true do
+        task.wait(0.05)
+        if isSpamEquipping then
+            local character = player.Character
+            local backpack = player:FindFirstChild("Backpack")
+            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+            local userDelay = tonumber(SpeedBox.Text) or 0.1
+            
+            if humanoid and humanoid.Health > 0 then
+                if currentEquipMode == "Swap" then
+                    if backpack then
+                        local unequippedTools = {}
+                        for _, child in ipairs(backpack:GetChildren()) do
+                            if child:IsA("Tool") then table.insert(unequippedTools, child) end
+                        end
+                        
+                        if #unequippedTools > 0 then
+                            for _, tool in ipairs(unequippedTools) do
+                                if not isSpamEquipping or currentEquipMode ~= "Swap" then break end
+                                pcall(function() humanoid:EquipTool(tool) end)
+                            end
+                            task.wait(userDelay)
+                        else
+                            local holdingTool = false
+                            if character then
+                                for _, child in ipairs(character:GetChildren()) do
+                                    if child:IsA("Tool") then holdingTool = true break end
+                                end
+                            end
+                            if not holdingTool then
+                                isSpamEquipping = false
+                                updateToggleVisual(EquipTrack, EquipThumb, EquipStroke, false)
+                                sendClassicNotification("Inventory Error", "No tools detected to swap-equip!")
+                                task.wait(1)
+                            end
+                        end
+                    end
+                    
+                elseif currentEquipMode == "EquipUnequip" then
+                    local heldTool = nil
+                    if character then
+                        for _, child in ipairs(character:GetChildren()) do
+                            if child:IsA("Tool") then heldTool = child break end
+                        end
+                    end
+                    
+                    if heldTool then
+                        pcall(function() humanoid:UnequipTools() end)
+                        task.wait(userDelay)
+                        if heldTool and heldTool.Parent == backpack and isSpamEquipping and currentEquipMode == "EquipUnequip" then
+                            pcall(function() humanoid:EquipTool(heldTool) end)
+                        end
+                        task.wait(userDelay)
+                    else
+                        if backpack then
+                            local pool = {}
+                            for _, child in ipairs(backpack:GetChildren()) do
+                                if child:IsA("Tool") then table.insert(pool, child) end
+                            end
+                            
+                            if #pool > 0 then
+                                local targetSelection = pool[math.random(1, #pool)]
+                                pcall(function() humanoid:EquipTool(targetSelection) end)
+                                task.wait(userDelay)
+                            else
+                                isSpamEquipping = false
+                                updateToggleVisual(EquipTrack, EquipThumb, EquipStroke, false)
+                                sendClassicNotification("Inventory Error", "No tools detected to equip & unequip!")
+                                task.wait(1)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- --- LOAD ANIMATION PROCESSOR (3.5-SECOND WINDOW WITH SCREEN BLUR & CUSTOM AUDIO) ---
+task.spawn(function()
+    local Blur = Instance.new("BlurEffect")
+    Blur.Name = "ToolAbuserBlur"
+    Blur.Size = 24
+    Blur.Parent = Lighting
+
+    local IntroFrame = Instance.new("Frame", ScreenGui)
+    IntroFrame.Size = UDim2.new(0, 260, 0, 160)
+    IntroFrame.Position = UDim2.new(0.5, -130, 0.5, -80)
+    IntroFrame.BackgroundTransparency = 1
+    IntroFrame.BorderSizePixel = 0
+    IntroFrame.ClipsDescendants = true
+
+    local AssetImg = Instance.new("ImageLabel", IntroFrame)
+    AssetImg.Size = UDim2.new(0, 70, 0, 70)
+    AssetImg.Position = UDim2.new(0.5, -35, 0.4, -35)
+    AssetImg.Image = "rbxassetid://112148279212860"
+    AssetImg.BackgroundTransparency = 1
+    AssetImg.ImageTransparency = 1
+
+    local IntroTitle = Instance.new("TextLabel", IntroFrame)
+    IntroTitle.Size = UDim2.new(0, 130, 0, 30)
+    IntroTitle.Position = UDim2.new(0.5, -10, 0.4, -15)
+    IntroTitle.Text = "Tool abuser"
+    IntroTitle.Font = Enum.Font.GothamBold
+    IntroTitle.TextSize = 20
+    IntroTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+    IntroTitle.BackgroundTransparency = 1
+    IntroTitle.TextTransparency = 1
+
+    local LoadStatus = Instance.new("TextLabel", IntroFrame)
+    LoadStatus.Size = UDim2.new(1, 0, 0, 20)
+    LoadStatus.Position = UDim2.new(0, 0, 1, -25)
+    LoadStatus.Text = "Loading essentials..."
+    LoadStatus.Font = Enum.Font.GothamMedium
+    LoadStatus.TextSize = 11
+    LoadStatus.TextColor3 = Color3.fromRGB(200, 200, 200)
+    LoadStatus.BackgroundTransparency = 1
+    LoadStatus.TextTransparency = 1
+
+    -- Stage 1: Fade Elements In
+    TweenService:Create(AssetImg, TweenInfo.new(0.5), {ImageTransparency = 0}):Play()
+    TweenService:Create(LoadStatus, TweenInfo.new(0.5), {TextTransparency = 0}):Play()
+    task.wait(0.6)
+
+    -- Stage 2: Slide Logo Left & Reveal Text
+    TweenService:Create(AssetImg, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = UDim2.new(0, 20, 0.4, -35)}):Play()
+    TweenService:Create(IntroTitle, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {TextTransparency = 0, Position = UDim2.new(0, 105, 0.4, -15)}):Play()
+    task.wait(0.7)
+
+    -- Stage 3: Pulse Custom ID Asset Element Blue
+    local blueColor = Color3.fromRGB(0, 150, 255)
+    TweenService:Create(AssetImg, TweenInfo.new(0.4), {ImageColor3 = blueColor}):Play()
+    TweenService:Create(IntroTitle, TweenInfo.new(0.4), {TextColor3 = blueColor}):Play()
+    task.wait(0.5)
+    
+    -- Stage 4: Restore colors and signal text update
+    LoadStatus.Text = "Essentials Loaded."
+    TweenService:Create(AssetImg, TweenInfo.new(0.4), {ImageColor3 = Color3.fromRGB(255, 255, 255)}):Play()
+    TweenService:Create(IntroTitle, TweenInfo.new(0.4), {TextColor3 = Color3.fromRGB(255, 255, 255)}):Play()
+    task.wait(0.6)
+
+    -- Stage 5: Dissolve Intro Layout Objects
+    TweenService:Create(AssetImg, TweenInfo.new(0.5), {ImageTransparency = 1}):Play()
+    TweenService:Create(IntroTitle, TweenInfo.new(0.5), {TextTransparency = 1}):Play()
+    TweenService:Create(LoadStatus, TweenInfo.new(0.5), {TextTransparency = 1}):Play()
+    task.wait(0.5)
+    
+    -- Stage 6: Terminate Workspace Blur and Play Configured Finish Audio
+    TweenService:Create(Blur, TweenInfo.new(0.4), {Size = 0}):Play()
+    
+    local successSound = Instance.new("Sound", workspace)
+    successSound.SoundId = LOAD_SOUND_ID
+    successSound.Volume = 0.75
+    successSound:Play()
+    game:GetService("Debris"):AddItem(successSound, 4)
+
+    IntroFrame:Destroy()
+    Blur:Destroy()
+    
+    -- Reveal Compact Panel Layout
+    MainFrame.BackgroundTransparency = 1
+    TitleBar.BackgroundTransparency = 1
+    TitleText.TextTransparency = 1
+    MainFrame.Visible = true
+    
+    TweenService:Create(MainFrame, TweenInfo.new(0.2), {BackgroundTransparency = 0}):Play()
+    TweenService:Create(TitleBar, TweenInfo.new(0.2), {BackgroundTransparency = 0}):Play()
+    TweenService:Create(TitleText, TweenInfo.new(0.2), {TextTransparency = 0}):Play()
+    
+    sendClassicNotification("Tool Abuser", "GUI successfully loaded! Enjoy.")
+end)
