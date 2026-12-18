@@ -1,45 +1,89 @@
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
 
-local S = {
-    Config = {
-        AimPlayer = false,
-        AimNPC = false,
-        TeamCheck = false,
-        FriendCheck = false,
-        WallCheck = false, 
-        AimMode = "FOV", 
-        AimPart = "Head",
-        FOVRadius = 90,
-        ClickToAim = false,
-        IsTapping = false,
-        Prediction = false,
-        PredictionFactor = 0.15,
-        NoToolCheck = false,
-        ESPEnabled = false,
-        LoopSpeedEnabled = false,
-        WalkSpeed = 30,
-        InfJumpEnabled = false,
-        NoclipEnabled = false,
-        NoFog = false,
-        FullBright = false
-    }
-}
-getgenv().StarConfig = S.Config
-
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
 local TweenService = game:GetService("TweenService")
 local LocalPlayer = Players.LocalPlayer
 local Mouse = LocalPlayer:GetMouse()
 local Camera = workspace.CurrentCamera
 
+local S = {
+    Running = true,
+    Connections = {},
+    Config = {
+        AimPlayer = false,
+        AimNPC = false,
+        TeamCheck = false,
+        FriendCheck = false,
+        WallCheck = false,
+        AimMode = "FOV",
+        AimPart = "Head",
+        HitChance = 100,
+        FOVRadius = 90,
+        FOVFollowMouse = false,
+        ShowFOV = true,
+        ShowSnapline = false,
+        FOVColor = Color3.fromRGB(0, 255, 127),
+        FOVLockedColor = Color3.fromRGB(255, 70, 70),
+        ClickToAim = false,
+        IsTapping = false,
+        Prediction = false,
+        AutoPingPrediction = false,
+        PredictionFactor = 0.15,
+        BulletDrop = 0,
+        NoToolCheck = false,
+        ESPEnabled = false,
+        ESPTeamCheck = false,
+        ESPNPCEnabled = false,
+        ESPMaxDistance = 1500,
+        ESPChamsEnabled = true,
+        LoopSpeedEnabled = false,
+        WalkSpeed = 30,
+        InfJumpEnabled = false,
+        NoclipEnabled = false,
+        NoFog = false,
+        FullBright = false,
+        FloatButtonSize = 50
+    }
+}
+getgenv().StarConfig = S.Config
+
 local currentTarget = nil
 local isHoldingGun = false
-
 local SilentAimNPCToggle = nil
+local isHooksInitialized = false
+local oldNamecall, oldIndex, oldRaycast, oldViewportRay, oldScreenRay
+
+local origLighting = {
+    FogEnd = Lighting.FogEnd,
+    FogStart = Lighting.FogStart,
+    Ambient = Lighting.Ambient,
+    ColorShift_Bottom = Lighting.ColorShift_Bottom,
+    ColorShift_Top = Lighting.ColorShift_Top,
+    Brightness = Lighting.Brightness,
+    GlobalShadows = Lighting.GlobalShadows,
+    ClockTime = Lighting.ClockTime
+}
+local origAtmosphere = {}
+local atmoRef = Lighting:FindFirstChildOfClass("Atmosphere")
+if atmoRef then
+    origAtmosphere = {
+        Density = atmoRef.Density,
+        Haze = atmoRef.Haze,
+        Glare = atmoRef.Glare
+    }
+end
+local origWalkSpeed = nil
+local origCollideState = setmetatable({}, {__mode = "k"})
+local randomPartCache = { model = nil, part = nil, nextRollAt = 0 }
+local hitChanceCache = { result = true, expiresAt = 0 }
+
+local function TrackConnection(conn)
+    table.insert(S.Connections, conn)
+    return conn
+end
 
 local FloatGui = Instance.new("ScreenGui")
 FloatGui.Name = "StarCrowFloatGui"
@@ -48,18 +92,18 @@ FloatGui.DisplayOrder = 9999
 pcall(function() FloatGui.Parent = game:GetService("CoreGui") end)
 if not FloatGui.Parent then FloatGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
 
-local function CreateFloatButton(name, text, defaultPos)
+local function CreateFloatButton(name, text, defaultPos, onClick)
     local btn = Instance.new("TextButton")
     btn.Name = name
-    btn.Size = UDim2.new(0, 50, 0, 50)
+    btn.Size = UDim2.new(0, S.Config.FloatButtonSize, 0, S.Config.FloatButtonSize)
     btn.Position = defaultPos
-    btn.BackgroundColor3 = Color3.fromRGB(62, 62, 62)
-    btn.BackgroundTransparency = 1 
-    btn.AutoButtonColor = false 
+    btn.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
+    btn.BackgroundTransparency = 0.25
+    btn.AutoButtonColor = false
     btn.Text = text
     btn.TextColor3 = Color3.fromRGB(255, 255, 255)
     btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 13
+    btn.TextSize = 12
     btn.Visible = false
     btn.Parent = FloatGui
 
@@ -73,110 +117,88 @@ local function CreateFloatButton(name, text, defaultPos)
 
     local grad = Instance.new("UIGradient", stroke)
     grad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0,   Color3.fromRGB(60, 0, 120)),   
-        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 100, 200)),  
-        ColorSequenceKeypoint.new(1,   Color3.fromRGB(60, 0, 120)),   
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(60, 0, 120)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 100, 200)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(60, 0, 120))
     })
 
-    task.spawn(function()
-        local tweenInfo = TweenInfo.new(3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
-        TweenService:Create(grad, tweenInfo, {Rotation = 180}):Play()
-    end)
+    local tweenInfo = TweenInfo.new(3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+    TweenService:Create(grad, tweenInfo, {Rotation = 180}):Play()
 
     local dragging = false
+    local dragged = false
     local dragInput = nil
     local dragStart = nil
     local startPos = nil
 
-    btn.InputBegan:Connect(function(input)
+    TrackConnection(btn.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
+            dragged = false
             dragInput = input
             dragStart = input.Position
             startPos = btn.Position
         end
-    end)
+    end))
 
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and input == dragInput then
+    TrackConnection(UserInputService.InputChanged:Connect(function(input)
+        if not dragging then return end
+        local isSameTouch = (input == dragInput and input.UserInputType == Enum.UserInputType.Touch)
+        local isMouseMove = (dragInput and dragInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement)
+        if isSameTouch or isMouseMove then
             local delta = input.Position - dragStart
-            btn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            if delta.Magnitude > 6 then
+                dragged = true
+            end
+            if dragged then
+                btn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            end
         end
-    end)
+    end))
 
-    UserInputService.InputEnded:Connect(function(input)
-        if input == dragInput then
+    TrackConnection(UserInputService.InputEnded:Connect(function(input)
+        if dragging and (input == dragInput or (dragInput and dragInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseButton1)) then
+            local wasDragged = dragged
             dragging = false
+            dragged = false
             dragInput = nil
+            if not wasDragged and onClick then
+                onClick()
+            end
         end
-    end)
+    end))
 
-    return btn
+    return btn, grad
 end
 
-local AuraBtn = CreateFloatButton("AuraBtn", "Aura", UDim2.new(0.92, 0, 0.15, 0))
-local isRobbing = false
-AuraBtn.MouseButton1Click:Connect(function()
-    if isRobbing then return end
-    isRobbing = true
-    AuraBtn.Text = "..."
-    task.spawn(function()
-        local robRemote = ReplicatedStorage:WaitForChild("GeneralEvents", 9e9):WaitForChild("Rob", 9e9)
-        for i = 1, 10 do 
-            local char = LocalPlayer.Character
-            if char and char:FindFirstChild("HumanoidRootPart") then
-                local myPos = char.HumanoidRootPart.Position
-                for _, obj in ipairs(workspace:GetDescendants()) do
-                    if obj.Name == "Safe" or obj.Name == "Cash" or obj.Name == "Gold" or obj.Name == "Loot" or string.match(obj.Name, "Register") then
-                        local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
-                        if part and (myPos - part.Position).Magnitude <= 25 then
-                            pcall(function()
-                                if obj.Name == "Safe" then
-                                    local openSafeRemote = obj:FindFirstChild("OpenSafe")
-                                    if openSafeRemote and openSafeRemote:IsA("RemoteEvent") then openSafeRemote:FireServer("Complete") end
-                                end
-                                local robType = "Safe"
-                                if string.match(obj.Name, "Register") then robType = "Register" end
-                                robRemote:FireServer(robType, obj)
-                            end)
-                        end
-                    end
-                end
-            end
-            task.wait(0.15) 
-        end
-        AuraBtn.Text = "Aura"
-        isRobbing = false
-    end)
-end)
-
-local AimNPCBtn = CreateFloatButton("AimNPCBtn", "Aim NPC", UDim2.new(0.82, 0, 0.15, 0))
-local aimStroke = AimNPCBtn:FindFirstChildWhichIsA("UIStroke")
-local aimGrad = aimStroke:FindFirstChildWhichIsA("UIGradient")
-
-AimNPCBtn.MouseButton1Click:Connect(function()
+local AimNPCBtn, aimGrad = CreateFloatButton("AimNPCBtn", "Aim NPC", UDim2.new(0.84, 0, 0.15, 0), function()
     if SilentAimNPCToggle then
         SilentAimNPCToggle:Set(not S.Config.AimNPC)
     end
 end)
 
 local NPCCache = {}
+local NPCSet = setmetatable({}, {__mode = "k"})
+
 local function AddToCache(obj)
-    if obj:IsA("Model") and obj ~= LocalPlayer.Character then
-        task.delay(0.2, function()
-            if obj and obj.Parent and obj:FindFirstChildOfClass("Humanoid") and (obj:FindFirstChild("Head") or obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso") or obj:FindFirstChild("UpperTorso")) then
-                if not Players:GetPlayerFromCharacter(obj) then
-                    if not table.find(NPCCache, obj) then
-                        table.insert(NPCCache, obj)
-                    end
-                end
-            end
-        end)
-    end
+    if not S.Running or not obj or not obj:IsA("Model") or obj == LocalPlayer.Character then return end
+    task.delay(0.15, function()
+        if not S.Running or not obj or not obj.Parent then return end
+        if Players:GetPlayerFromCharacter(obj) then return end
+        if NPCSet[obj] then return end
+        local hum = obj:FindFirstChildOfClass("Humanoid")
+        local part = obj:FindFirstChild("Head") or obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso") or obj:FindFirstChild("UpperTorso")
+        if hum and part then
+            NPCSet[obj] = true
+            table.insert(NPCCache, obj)
+        end
+    end)
 end
 
-for _, obj in ipairs(workspace:GetDescendants()) do AddToCache(obj) end
-workspace.DescendantAdded:Connect(AddToCache)
+for _, obj in ipairs(workspace:GetDescendants()) do
+    AddToCache(obj)
+end
+TrackConnection(workspace.DescendantAdded:Connect(AddToCache))
 
 local fovGui = Instance.new("ScreenGui")
 fovGui.Name = "StarCrowUI"
@@ -194,69 +216,165 @@ fovCircle.Visible = false
 fovCircle.Parent = fovGui
 Instance.new("UICorner", fovCircle).CornerRadius = UDim.new(1, 0)
 local strokeCircle = Instance.new("UIStroke", fovCircle)
-strokeCircle.Color = Color3.fromRGB(0, 255, 127)
+strokeCircle.Color = S.Config.FOVColor
 strokeCircle.Thickness = 2
 
+local snapline = Instance.new("Frame")
+snapline.AnchorPoint = Vector2.new(0.5, 0.5)
+snapline.BorderSizePixel = 0
+snapline.BackgroundColor3 = S.Config.FOVLockedColor
+snapline.Visible = false
+snapline.Parent = fovGui
+
+local function GetAimOrigin2D()
+    Camera = workspace.CurrentCamera
+    if not Camera then return Vector2.new(0, 0) end
+    if S.Config.FOVFollowMouse and UserInputService.MouseEnabled then
+        return UserInputService:GetMouseLocation()
+    end
+    return Vector2.new(Camera.ViewportSize.X * 0.5, Camera.ViewportSize.Y * 0.5)
+end
+
+local function RestoreLighting()
+    Lighting.FogEnd = origLighting.FogEnd
+    Lighting.FogStart = origLighting.FogStart
+    Lighting.Ambient = origLighting.Ambient
+    Lighting.ColorShift_Bottom = origLighting.ColorShift_Bottom
+    Lighting.ColorShift_Top = origLighting.ColorShift_Top
+    Lighting.Brightness = origLighting.Brightness
+    Lighting.GlobalShadows = origLighting.GlobalShadows
+    Lighting.ClockTime = origLighting.ClockTime
+    local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
+    if atmo and origAtmosphere.Density ~= nil then
+        atmo.Density = origAtmosphere.Density
+        atmo.Haze = origAtmosphere.Haze
+        atmo.Glare = origAtmosphere.Glare
+    end
+end
+
+local function RestoreNoclip()
+    for part, canCollide in pairs(origCollideState) do
+        if part and part.Parent then
+            pcall(function() part.CanCollide = canCollide end)
+        end
+    end
+    table.clear(origCollideState)
+end
+
+local function RestoreWalkSpeed()
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum and origWalkSpeed then
+        hum.WalkSpeed = origWalkSpeed
+    end
+end
+
+local function ClearAllESP()
+    for _, player in ipairs(Players:GetPlayers()) do
+        local char = player.Character
+        if char then
+            local head = char:FindFirstChild("Head")
+            local esp = head and head:FindFirstChild("StarCrowESP")
+            if esp then esp:Destroy() end
+            local chams = char:FindFirstChild("StarCrowChams")
+            if chams then chams:Destroy() end
+        end
+    end
+    for _, npc in ipairs(NPCCache) do
+        if npc and npc.Parent then
+            local head = npc:FindFirstChild("Head") or npc:FindFirstChild("HumanoidRootPart")
+            local esp = head and head:FindFirstChild("StarCrowNPCESP")
+            if esp then esp:Destroy() end
+        end
+    end
+end
+
+local function EnsureBillboard(parent, name, color)
+    local esp = parent:FindFirstChild(name)
+    if not esp then
+        esp = Instance.new("BillboardGui")
+        esp.Name = name
+        esp.Adornee = parent
+        esp.Size = UDim2.new(0, 260, 0, 24)
+        esp.StudsOffset = Vector3.new(0, 1.5, 0)
+        esp.AlwaysOnTop = true
+        esp.MaxDistance = S.Config.ESPMaxDistance
+
+        local text = Instance.new("TextLabel")
+        text.Name = "NameText"
+        text.Parent = esp
+        text.Size = UDim2.new(1, 0, 1, 0)
+        text.BackgroundTransparency = 1
+        text.TextScaled = false
+        text.TextSize = 12
+        text.Font = Enum.Font.GothamBold
+        text.TextColor3 = color or Color3.fromRGB(255, 255, 255)
+        text.TextStrokeTransparency = 0
+        text.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+        text.RichText = true
+
+        esp.Parent = parent
+    end
+    esp.MaxDistance = S.Config.ESPMaxDistance
+    return esp
+end
+
+local function IsSameTeam(player)
+    if not player or player == LocalPlayer then return false end
+    if player.Team == nil or LocalPlayer.Team == nil then return false end
+    if player.Neutral or LocalPlayer.Neutral then return false end
+    return player.Team == LocalPlayer.Team
+end
+
 local function updateESP()
+    Camera = workspace.CurrentCamera
+    if not Camera then return end
+    local camPos = Camera.CFrame.Position
+    local activeHighlights = 0
+
     for _, player in ipairs(Players:GetPlayers()) do
         if player ~= LocalPlayer then
             local char = player.Character
-            if char and char:FindFirstChild("Head") and char:FindFirstChild("Humanoid") then
-                local hum = char.Humanoid
-                local head = char.Head
+            local head = char and char:FindFirstChild("Head")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if char and head and hum then
+                local dist = (camPos - head.Position).Magnitude
+                local showPlayer = S.Config.ESPEnabled and hum.Health > 0 and dist <= S.Config.ESPMaxDistance
+                if S.Config.ESPTeamCheck and IsSameTeam(player) then
+                    showPlayer = false
+                end
+
                 local esp = head:FindFirstChild("StarCrowESP")
                 local chams = char:FindFirstChild("StarCrowChams")
-                
-                if S.Config.ESPEnabled and hum.Health > 0 then
-                    if not esp then
-                        esp = Instance.new("BillboardGui")
-                        esp.Name = "StarCrowESP"
-                        esp.Adornee = head
-                        esp.Size = UDim2.new(0, 350, 0, 30)
-                        esp.StudsOffset = Vector3.new(0, 1.2, 0)
-                        esp.AlwaysOnTop = true
-                        esp.MaxDistance = math.huge
-                        
-                        local text = Instance.new("TextLabel")
-                        text.Name = "NameText"
-                        text.Parent = esp
-                        text.Size = UDim2.new(1, 0, 1, 0)
-                        text.BackgroundTransparency = 1
-                        text.TextScaled = false
-                        text.TextSize = 12
-                        text.Font = Enum.Font.GothamBold
-                        text.TextColor3 = Color3.fromRGB(255, 255, 255)
-                        text.TextStrokeTransparency = 0
-                        text.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-                        text.RichText = true
-                        
-                        esp.Parent = head
-                    end
-                    
-                    local dist = math.floor((Camera.CFrame.Position - head.Position).Magnitude)
-                    local hp = math.floor((hum.Health / hum.MaxHealth) * 100)
-                    
+
+                if showPlayer then
+                    esp = EnsureBillboard(head, "StarCrowESP")
+                    local maxHp = (hum.MaxHealth and hum.MaxHealth > 0) and hum.MaxHealth or 100
+                    local hp = math.clamp(math.floor((hum.Health / maxHp) * 100), 0, 100)
+
                     local teamColor = Color3.fromRGB(255, 255, 255)
-                    local tR, tG, tB = 255, 255, 255
                     if player.Team then
-                        local tc = player.Team.TeamColor.Color
-                        teamColor = tc
-                        tR, tG, tB = math.floor(tc.R * 255), math.floor(tc.G * 255), math.floor(tc.B * 255)
+                        teamColor = player.Team.TeamColor.Color
                     end
-                    
-                    local hpColor = hp > 70 and "rgb(0, 255, 127)" or hp > 30 and "rgb(255, 200, 0)" or "rgb(255, 50, 50)"
-                    esp.NameText.Text = string.format('<font color="rgb(%d,%d,%d)">%s</font> | %dm | <font color="%s">%d%%</font>', tR, tG, tB, player.DisplayName, dist, hpColor, hp)
-                    
-                    if not chams then
-                        chams = Instance.new("Highlight")
-                        chams.Name = "StarCrowChams"
-                        chams.Parent = char
+                    local tR, tG, tB = math.floor(teamColor.R * 255), math.floor(teamColor.G * 255), math.floor(teamColor.B * 255)
+                    local hpColor = hp > 70 and "rgb(0,255,127)" or hp > 30 and "rgb(255,200,0)" or "rgb(255,50,50)"
+                    esp.NameText.Text = string.format('<font color="rgb(%d,%d,%d)">%s</font> | %dm | <font color="%s">%d%%</font>', tR, tG, tB, player.DisplayName, math.floor(dist), hpColor, hp)
+
+                    if S.Config.ESPChamsEnabled and activeHighlights < 30 then
+                        activeHighlights = activeHighlights + 1
+                        if not chams then
+                            chams = Instance.new("Highlight")
+                            chams.Name = "StarCrowChams"
+                            chams.Parent = char
+                        end
+                        chams.FillColor = teamColor
+                        chams.OutlineColor = teamColor
+                        chams.FillTransparency = 0.7
+                        chams.OutlineTransparency = 0
+                        chams.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                    elseif chams then
+                        chams:Destroy()
                     end
-                    chams.FillColor = teamColor
-                    chams.OutlineColor = teamColor
-                    chams.FillTransparency = 0.7
-                    chams.OutlineTransparency = 0
-                    chams.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
                 else
                     if esp then esp:Destroy() end
                     if chams then chams:Destroy() end
@@ -264,73 +382,80 @@ local function updateESP()
             end
         end
     end
-end
 
-local ESPAnimalsEnabled = false
-local function updateAnimalESP()
-    local animalsFolder = workspace:FindFirstChild("Animals")
-    if not animalsFolder then return end
-
-    for _, animal in ipairs(animalsFolder:GetChildren()) do
-        local hum = animal:FindFirstChildWhichIsA("Humanoid")
-        local torso = animal:FindFirstChild("Torso") or animal:FindFirstChild("LowerTorso")
-        
-        if hum and torso then
-            local esp = torso:FindFirstChild("AnimalESP")
-            
-            if ESPAnimalsEnabled and hum.Health > 0 then
-                if not esp then
-                    esp = Instance.new("BillboardGui")
-                    esp.Name = "AnimalESP"
-                    esp.Adornee = torso
-                    esp.Size = UDim2.new(0, 350, 0, 30)
-                    esp.StudsOffset = Vector3.new(0, 2, 0)
-                    esp.AlwaysOnTop = true
-                    
-                    local text = Instance.new("TextLabel")
-                    text.Name = "NameText"
-                    text.Parent = esp
-                    text.Size = UDim2.new(1, 0, 1, 0)
-                    text.BackgroundTransparency = 1
-                    text.TextColor3 = Color3.new(1, 1, 1)
-                    text.TextSize = 12
-                    text.Font = Enum.Font.GothamBold
-                    text.TextStrokeTransparency = 0
-                    text.RichText = true
-                    
-                    esp.Parent = torso
-                end
-
-                local dist = math.floor((Camera.CFrame.Position - torso.Position).Magnitude)
-                local hp = math.floor((hum.Health / hum.MaxHealth) * 100)
-                local cleanName = string.split(animal.Name, "{")[1] or animal.Name
-                
-                local nameColor = "rgb(200,200,200)"
-                local lowerName = string.lower(cleanName)
-                if string.match(lowerName, "legend") or string.match(lowerName, "direwolf") or string.match(lowerName, "dire wolf") then
-                    nameColor = "rgb(255,215,0)" 
-                end
-                
-                local hpColor = hp > 70 and "rgb(0, 255, 127)" or hp > 30 and "rgb(255, 200, 0)" or "rgb(255, 50, 50)"
-                esp.NameText.Text = string.format('<font color="%s">%s</font> | %dm | <font color="%s">%d%%</font>', nameColor, cleanName, dist, hpColor, hp)
+    if S.Config.ESPNPCEnabled then
+        for i = #NPCCache, 1, -1 do
+            local npc = NPCCache[i]
+            if not npc or not npc.Parent then
+                table.remove(NPCCache, i)
             else
+                local hum = npc:FindFirstChildOfClass("Humanoid")
+                local anchor = npc:FindFirstChild("Head") or npc:FindFirstChild("HumanoidRootPart")
+                if hum and anchor then
+                    local dist = (camPos - anchor.Position).Magnitude
+                    local esp = anchor:FindFirstChild("StarCrowNPCESP")
+                    if hum.Health > 0 and dist <= S.Config.ESPMaxDistance then
+                        esp = EnsureBillboard(anchor, "StarCrowNPCESP", Color3.fromRGB(255, 200, 120))
+                        local maxHp = (hum.MaxHealth and hum.MaxHealth > 0) and hum.MaxHealth or 100
+                        local hp = math.clamp(math.floor((hum.Health / maxHp) * 100), 0, 100)
+                        local hpColor = hp > 70 and "rgb(0,255,127)" or hp > 30 and "rgb(255,200,0)" or "rgb(255,50,50)"
+                        esp.NameText.Text = string.format('<font color="rgb(255,200,120)">[NPC] %s</font> | %dm | <font color="%s">%d%%</font>', npc.Name, math.floor(dist), hpColor, hp)
+                    elseif esp then
+                        esp:Destroy()
+                    end
+                end
+            end
+        end
+    else
+        for i = #NPCCache, 1, -1 do
+            local npc = NPCCache[i]
+            if npc and npc.Parent then
+                local anchor = npc:FindFirstChild("Head") or npc:FindFirstChild("HumanoidRootPart")
+                local esp = anchor and anchor:FindFirstChild("StarCrowNPCESP")
                 if esp then esp:Destroy() end
             end
         end
     end
 end
 
-RunService.RenderStepped:Connect(function()
-    Camera = workspace.CurrentCamera -- Luôn cập nhật Camera mới nhất
-    if S.Config.AimMode == "FOV" and (S.Config.AimPlayer or S.Config.AimNPC) then
+local lastESPUpdate = 0
+TrackConnection(RunService.RenderStepped:Connect(function()
+    if not S.Running then return end
+    Camera = workspace.CurrentCamera
+    local aimOrigin2D = GetAimOrigin2D()
+
+    if S.Config.ShowFOV and S.Config.AimMode == "FOV" and (S.Config.AimPlayer or S.Config.AimNPC) then
         fovCircle.Visible = true
+        fovCircle.Position = UDim2.new(0, aimOrigin2D.X, 0, aimOrigin2D.Y)
         fovCircle.Size = UDim2.new(0, S.Config.FOVRadius * 2, 0, S.Config.FOVRadius * 2)
+        strokeCircle.Color = (currentTarget and currentTarget.Parent) and S.Config.FOVLockedColor or S.Config.FOVColor
     else
         fovCircle.Visible = false
     end
-    updateESP()
-    updateAnimalESP()
-    
+
+    if S.Config.ShowSnapline and currentTarget and currentTarget.Parent and Camera and (S.Config.AimPlayer or S.Config.AimNPC) then
+        local screenPos, onScreen = Camera:WorldToViewportPoint(currentTarget.Position)
+        if onScreen then
+            local target2D = Vector2.new(screenPos.X, screenPos.Y)
+            local diff = target2D - aimOrigin2D
+            local mid = (aimOrigin2D + target2D) * 0.5
+            snapline.Visible = true
+            snapline.Size = UDim2.new(0, diff.Magnitude, 0, 1.5)
+            snapline.Position = UDim2.new(0, mid.X, 0, mid.Y)
+            snapline.Rotation = math.deg(math.atan2(diff.Y, diff.X))
+        else
+            snapline.Visible = false
+        end
+    else
+        snapline.Visible = false
+    end
+
+    local now = os.clock()
+    if now - lastESPUpdate >= 0.08 then
+        lastESPUpdate = now
+        updateESP()
+    end
+
     if S.Config.NoFog then
         Lighting.FogEnd = 100000
         Lighting.FogStart = 100000
@@ -349,43 +474,71 @@ RunService.RenderStepped:Connect(function()
         Lighting.GlobalShadows = false
         Lighting.ClockTime = 12
     end
-end)
+end))
 
-RunService.Stepped:Connect(function()
+TrackConnection(RunService.Stepped:Connect(function()
+    if not S.Running then return end
     local char = LocalPlayer.Character
     if char then
         if S.Config.NoclipEnabled then
             for _, part in ipairs(char:GetDescendants()) do
-                if part:IsA("BasePart") and part.CanCollide then
-                    part.CanCollide = false
+                if part:IsA("BasePart") then
+                    if origCollideState[part] == nil then
+                        origCollideState[part] = part.CanCollide
+                    end
+                    if part.CanCollide then
+                        part.CanCollide = false
+                    end
                 end
             end
         end
         local hum = char:FindFirstChildOfClass("Humanoid")
-        if hum and S.Config.LoopSpeedEnabled then
-            hum.WalkSpeed = S.Config.WalkSpeed
+        if hum then
+            if S.Config.LoopSpeedEnabled then
+                if not origWalkSpeed then
+                    origWalkSpeed = hum.WalkSpeed
+                end
+                hum.WalkSpeed = S.Config.WalkSpeed
+            end
         end
     end
-end)
+end))
 
-UserInputService.JumpRequest:Connect(function()
-    if S.Config.InfJumpEnabled then
-        local char = LocalPlayer.Character
-        if char then
-            local hum = char:FindFirstChildOfClass("Humanoid")
-            if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
-        end
+TrackConnection(UserInputService.JumpRequest:Connect(function()
+    if not S.Running or not S.Config.InfJumpEnabled then return end
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum:ChangeState(Enum.HumanoidStateType.Jumping)
     end
-end)
+end))
 
 local function IsTargetVisible(targetPart, myChar)
+    if not Camera then return false end
     local origin = Camera.CFrame.Position
     local direction = targetPart.Position - origin
+    if direction.Magnitude <= 0.001 then return true end
     local params = RaycastParams.new()
-    params.FilterDescendantsInstances = {myChar, Camera}
     params.FilterType = Enum.RaycastFilterType.Exclude
-    local result = workspace:Raycast(origin, direction, params)
-    return not (result and result.Instance and not result.Instance:IsDescendantOf(targetPart.Parent))
+    params.IgnoreWater = true
+    local ignoreList = {myChar, Camera}
+
+    for _ = 1, 4 do
+        params.FilterDescendantsInstances = ignoreList
+        local result = workspace:Raycast(origin, direction, params)
+        if not result or not result.Instance then
+            return true
+        end
+        if result.Instance:IsDescendantOf(targetPart.Parent) then
+            return true
+        end
+        if result.Instance.Transparency >= 0.85 or not result.Instance.CanCollide then
+            table.insert(ignoreList, result.Instance)
+        else
+            return false
+        end
+    end
+    return false
 end
 
 local FriendCache = {}
@@ -394,72 +547,112 @@ local function isFriend(player)
     local userId = player.UserId
     if FriendCache[userId] ~= nil then return FriendCache[userId] end
     local success, result = pcall(function() return LocalPlayer:IsFriendsWith(userId) end)
-    if success then FriendCache[userId] = result return result end
+    if success then
+        FriendCache[userId] = result
+        return result
+    end
     return false
 end
 
-local function GetTargetPart(model)
+local function GetTargetPart(model, origin2D)
     if S.Config.AimPart == "Head" then
         return model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart")
-    else
+    elseif S.Config.AimPart == "Body" then
         return model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or model:FindFirstChild("Head")
+    elseif S.Config.AimPart == "Random" then
+        local now = os.clock()
+        if randomPartCache.model == model and randomPartCache.part and randomPartCache.part.Parent == model and now < randomPartCache.nextRollAt then
+            return randomPartCache.part
+        end
+        local parts = {}
+        for _, name in ipairs({"Head", "UpperTorso", "Torso", "HumanoidRootPart"}) do
+            local p = model:FindFirstChild(name)
+            if p then table.insert(parts, p) end
+        end
+        if #parts > 0 then
+            local chosen = parts[math.random(1, #parts)]
+            randomPartCache.model = model
+            randomPartCache.part = chosen
+            randomPartCache.nextRollAt = now + 0.35
+            return chosen
+        end
+    elseif S.Config.AimPart == "Nearest" and Camera and origin2D then
+        local bestPart, bestDist = nil, math.huge
+        for _, name in ipairs({"Head", "UpperTorso", "Torso", "HumanoidRootPart", "LeftUpperArm", "RightUpperArm"}) do
+            local p = model:FindFirstChild(name)
+            if p then
+                local screenPos, onScreen = Camera:WorldToViewportPoint(p.Position)
+                if onScreen then
+                    local d = (Vector2.new(screenPos.X, screenPos.Y) - origin2D).Magnitude
+                    if d < bestDist then
+                        bestDist = d
+                        bestPart = p
+                    end
+                end
+            end
+        end
+        if bestPart then return bestPart end
     end
+    return model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Head")
 end
 
--- Tăng tốc độ quét mục tiêu lên 0.03s để bám sát tâm hơn
 task.spawn(function()
-    while task.wait(0.03) do
+    while S.Running do
+        task.wait(0.03)
+        if not S.Running then break end
         Camera = workspace.CurrentCamera
         local char = LocalPlayer.Character
         isHoldingGun = char and char:FindFirstChildOfClass("Tool") ~= nil
         local canAim = S.Config.NoToolCheck or isHoldingGun
         local target = nil
-        
+
         if canAim and char and char:FindFirstChild("HumanoidRootPart") and Camera then
             local myPos = char.HumanoidRootPart.Position
-            local shortestDist = S.Config.AimMode == "FOV" and S.Config.FOVRadius or math.huge
-            local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+            local isFOV = (S.Config.AimMode == "FOV")
+            local shortestDist = isFOV and S.Config.FOVRadius or math.huge
+            local origin2D = GetAimOrigin2D()
             local potentialTargets = {}
-            
+
             if S.Config.AimPlayer then
                 for _, p in ipairs(Players:GetPlayers()) do
                     if p ~= LocalPlayer and p.Character then
-                        if S.Config.TeamCheck and p.Team == LocalPlayer.Team then continue end
+                        if S.Config.TeamCheck and IsSameTeam(p) then continue end
                         if S.Config.FriendCheck and isFriend(p) then continue end
                         table.insert(potentialTargets, p.Character)
                     end
                 end
             end
-            
+
             if S.Config.AimNPC then
                 for i = #NPCCache, 1, -1 do
-                    if NPCCache[i] and NPCCache[i].Parent then 
-                        table.insert(potentialTargets, NPCCache[i])
-                    else 
-                        table.remove(NPCCache, i) 
+                    local npc = NPCCache[i]
+                    if npc and npc.Parent then
+                        table.insert(potentialTargets, npc)
+                    else
+                        table.remove(NPCCache, i)
                     end
                 end
             end
-            
+
             for _, obj in ipairs(potentialTargets) do
                 local hum = obj:FindFirstChildOfClass("Humanoid")
-                local part = GetTargetPart(obj)
+                local part = GetTargetPart(obj, origin2D)
                 if hum and hum.Health > 0 and part then
                     if S.Config.WallCheck and not IsTargetVisible(part, char) then continue end
-                    local pos, onScreen = Camera:WorldToViewportPoint(part.Position)
-                    if onScreen then
-                        if S.Config.AimMode == "FOV" then
-                            local distToCenter = (Vector2.new(pos.X, pos.Y) - center).Magnitude
-                            if distToCenter <= shortestDist then 
-                                target = part 
-                                shortestDist = distToCenter 
+                    if isFOV then
+                        local pos, onScreen = Camera:WorldToViewportPoint(part.Position)
+                        if onScreen then
+                            local distToCenter = (Vector2.new(pos.X, pos.Y) - origin2D).Magnitude
+                            if distToCenter <= shortestDist then
+                                target = part
+                                shortestDist = distToCenter
                             end
-                        else
-                            local dist3D = (part.Position - myPos).Magnitude
-                            if dist3D < shortestDist then 
-                                target = part 
-                                shortestDist = dist3D 
-                            end
+                        end
+                    else
+                        local dist3D = (part.Position - myPos).Magnitude
+                        if dist3D < shortestDist then
+                            target = part
+                            shortestDist = dist3D
                         end
                     end
                 end
@@ -469,190 +662,308 @@ task.spawn(function()
     end
 end)
 
--- HÀM KIỂM TRA ĐIỀU KIỆN SILENT AIM
 local function CanSilentAim()
+    if not S.Running then return false end
     if not (S.Config.AimPlayer or S.Config.AimNPC) then return false end
     if not currentTarget or not currentTarget.Parent then return false end
     if S.Config.ClickToAim and not S.Config.IsTapping then return false end
     if not S.Config.NoToolCheck and not isHoldingGun then return false end
+    if S.Config.HitChance < 100 then
+        local now = os.clock()
+        if now >= hitChanceCache.expiresAt then
+            hitChanceCache.result = math.random(1, 100) <= S.Config.HitChance
+            hitChanceCache.expiresAt = now + 0.08
+        end
+        if not hitChanceCache.result then return false end
+    end
     return true
 end
 
-local function GetPredictedPos()
+local function GetPredictedPos(origin)
     local pos = currentTarget.Position
     if S.Config.Prediction then
+        local factor = S.Config.PredictionFactor
+        if S.Config.AutoPingPrediction then
+            local ok, ping = pcall(function() return LocalPlayer:GetNetworkPing() end)
+            if ok and type(ping) == "number" and ping > 0 then
+                factor = math.clamp(ping + 0.03, 0.02, 0.45)
+            end
+        end
         local vel = currentTarget.AssemblyLinearVelocity
         if vel then
-            pos = pos + (vel * S.Config.PredictionFactor)
+            pos = pos + (vel * factor)
+        end
+        if S.Config.BulletDrop > 0 and origin then
+            local dist = (pos - origin).Magnitude
+            local gravity = workspace.Gravity or 196.2
+            pos = pos + Vector3.new(0, 0.5 * gravity * (factor * factor) * (S.Config.BulletDrop * 0.1) * (dist / 100), 0)
         end
     end
     return pos
 end
 
--- HỆ THỐNG HOOK UNIVERSAL MỚI (HỖ TRỢ MỌI GAME SAU UPDATE)
-local isNamecallHooked = false
-local oldNamecall
-local oldIndex
-local oldRaycast
+local function SafeDirection(origin, targetPos, magnitude)
+    local delta = targetPos - origin
+    if delta.Magnitude <= 0.001 then return nil end
+    return delta.Unit * (magnitude or delta.Magnitude)
+end
 
-function InitSilentAimHook()
-    if isNamecallHooked then return end
-    isNamecallHooked = true
+local function InitSilentAimHook()
+    if isHooksInitialized then return end
+    if not (hookmetamethod and newcclosure and checkcaller and getnamecallmethod) then
+        Rayfield:Notify({
+            Title = "StarCrow Aim Hub",
+            Content = "Executor khong ho tro day du hookmetamethod/newcclosure.",
+            Duration = 5
+        })
+        return
+    end
+    isHooksInitialized = true
 
-    -- 1. Hook trực tiếp hàm workspace.Raycast (chống Luau Fastcall)
     if hookfunction and workspace.Raycast then
         oldRaycast = hookfunction(workspace.Raycast, newcclosure(function(self, origin, direction, params)
-            if not checkcaller() and self == workspace and CanSilentAim() then
+            if S.Running and not checkcaller() and self == workspace and CanSilentAim() then
                 if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" and direction.Magnitude > 5 then
-                    local targetPos = GetPredictedPos()
-                    direction = (targetPos - origin).Unit * direction.Magnitude
+                    local newDir = SafeDirection(origin, GetPredictedPos(origin), direction.Magnitude)
+                    if newDir then
+                        direction = newDir
+                    end
                 end
             end
             return oldRaycast(self, origin, direction, params)
         end))
     end
 
-    -- 2. Hook __namecall (Raycast, FindPartOnRay, Spherecast, Blockcast)
+    if hookfunction and Camera then
+        local ok1, err1 = pcall(function()
+            oldViewportRay = hookfunction(Camera.ViewportPointToRay, newcclosure(function(self, x, y, depth)
+                local ray = oldViewportRay(self, x, y, depth)
+                if S.Running and not checkcaller() and CanSilentAim() then
+                    local newDir = SafeDirection(ray.Origin, GetPredictedPos(ray.Origin), ray.Direction.Magnitude)
+                    if newDir then
+                        return Ray.new(ray.Origin, newDir)
+                    end
+                end
+                return ray
+            end))
+        end)
+        local ok2, err2 = pcall(function()
+            oldScreenRay = hookfunction(Camera.ScreenPointToRay, newcclosure(function(self, x, y, depth)
+                local ray = oldScreenRay(self, x, y, depth)
+                if S.Running and not checkcaller() and CanSilentAim() then
+                    local newDir = SafeDirection(ray.Origin, GetPredictedPos(ray.Origin), ray.Direction.Magnitude)
+                    if newDir then
+                        return Ray.new(ray.Origin, newDir)
+                    end
+                end
+                return ray
+            end))
+        end)
+    end
+
     oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        if not checkcaller() and self == workspace and CanSilentAim() then
+        if S.Running and not checkcaller() and CanSilentAim() then
             local method = getnamecallmethod()
             local args = table.pack(...)
-            local targetPos = GetPredictedPos()
 
-            if (method == "Raycast" or method == "raycast") and typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
-                if args[2].Magnitude > 5 then
-                    args[2] = (targetPos - args[1]).Unit * args[2].Magnitude
-                    return oldNamecall(self, table.unpack(args, 1, args.n))
+            if self == workspace then
+                if (method == "Raycast" or method == "raycast") and typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" and args[2].Magnitude > 5 then
+                    local newDir = SafeDirection(args[1], GetPredictedPos(args[1]), args[2].Magnitude)
+                    if newDir then
+                        args[2] = newDir
+                        return oldNamecall(self, table.unpack(args, 1, args.n))
+                    end
+                elseif (method == "FindPartOnRayWithIgnoreList" or method == "findPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" or method == "FindPartOnRay" or method == "findPartOnRay") and typeof(args[1]) == "Ray" then
+                    local origRay = args[1]
+                    if origRay.Direction.Magnitude > 5 then
+                        local newDir = SafeDirection(origRay.Origin, GetPredictedPos(origRay.Origin), origRay.Direction.Magnitude)
+                        if newDir then
+                            args[1] = Ray.new(origRay.Origin, newDir)
+                            return oldNamecall(self, table.unpack(args, 1, args.n))
+                        end
+                    end
+                elseif (method == "Spherecast" or method == "spherecast") and typeof(args[1]) == "Vector3" and typeof(args[3]) == "Vector3" and args[3].Magnitude > 5 then
+                    local newDir = SafeDirection(args[1], GetPredictedPos(args[1]), args[3].Magnitude)
+                    if newDir then
+                        args[3] = newDir
+                        return oldNamecall(self, table.unpack(args, 1, args.n))
+                    end
+                elseif (method == "Blockcast" or method == "blockcast") and typeof(args[1]) == "CFrame" and typeof(args[3]) == "Vector3" and args[3].Magnitude > 5 then
+                    local newDir = SafeDirection(args[1].Position, GetPredictedPos(args[1].Position), args[3].Magnitude)
+                    if newDir then
+                        args[3] = newDir
+                        return oldNamecall(self, table.unpack(args, 1, args.n))
+                    end
                 end
-            elseif (method == "FindPartOnRayWithIgnoreList" or method == "findPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" or method == "FindPartOnRay" or method == "findPartOnRay") and typeof(args[1]) == "Ray" then
-                local origRay = args[1]
-                if origRay.Direction.Magnitude > 5 then
-                    args[1] = Ray.new(origRay.Origin, (targetPos - origRay.Origin).Unit * origRay.Direction.Magnitude)
-                    return oldNamecall(self, table.unpack(args, 1, args.n))
+            elseif self == Camera and (method == "ViewportPointToRay" or method == "ScreenPointToRay") then
+                local ray = oldNamecall(self, ...)
+                if typeof(ray) == "Ray" then
+                    local newDir = SafeDirection(ray.Origin, GetPredictedPos(ray.Origin), ray.Direction.Magnitude)
+                    if newDir then
+                        return Ray.new(ray.Origin, newDir)
+                    end
                 end
-            elseif (method == "Spherecast" or method == "spherecast") and typeof(args[1]) == "Vector3" and typeof(args[3]) == "Vector3" then
-                if args[3].Magnitude > 5 then
-                    args[3] = (targetPos - args[1]).Unit * args[3].Magnitude
-                    return oldNamecall(self, table.unpack(args, 1, args.n))
-                end
-            elseif (method == "Blockcast" or method == "blockcast") and typeof(args[1]) == "CFrame" and typeof(args[3]) == "Vector3" then
-                if args[3].Magnitude > 5 then
-                    args[3] = (targetPos - args[1].Position).Unit * args[3].Magnitude
-                    return oldNamecall(self, table.unpack(args, 1, args.n))
-                end
+                return ray
             end
         end
         return oldNamecall(self, ...)
     end))
 
-    -- 3. Hook __index cho các game dùng Mouse.Hit / Mouse.Target / Mouse.UnitRay
     oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, key)
-        if not checkcaller() and self == Mouse and CanSilentAim() then
+        if S.Running and not checkcaller() and self == Mouse and CanSilentAim() then
             local k = string.lower(tostring(key))
-            local targetPos = GetPredictedPos()
+            local origin = (Camera and Camera.CFrame.Position) or Vector3.new(0, 0, 0)
+            local targetPos = GetPredictedPos(origin)
             if k == "hit" then
+                if (targetPos - origin).Magnitude > 0.001 then
+                    return CFrame.lookAt(targetPos, targetPos + (targetPos - origin).Unit)
+                end
                 return CFrame.new(targetPos)
             elseif k == "target" then
                 return currentTarget
             elseif k == "unitray" then
-                local origin = Camera.CFrame.Position
-                return Ray.new(origin, (targetPos - origin).Unit)
+                local dir = SafeDirection(origin, targetPos, 1)
+                if dir then
+                    return Ray.new(origin, dir)
+                end
             end
         end
         return oldIndex(self, key)
     end))
 end
 
-local Window = Rayfield:CreateWindow({ 
-    Name = "StarCrow Aim Hub", 
-    DisableRayfieldPrompts = true, 
+local function UnloadScript()
+    S.Running = false
+    currentTarget = nil
+    for _, conn in ipairs(S.Connections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(S.Connections)
+    RestoreLighting()
+    RestoreNoclip()
+    RestoreWalkSpeed()
+    ClearAllESP()
+    pcall(function() fovGui:Destroy() end)
+    pcall(function() FloatGui:Destroy() end)
+    pcall(function() Rayfield:Destroy() end)
+end
+
+local Window = Rayfield:CreateWindow({
+    Name = "StarCrow Aim Hub",
+    DisableRayfieldPrompts = true,
     DisableBuildWarnings = true,
-    ConfigurationSaving = { Enabled = false } 
+    ConfigurationSaving = {
+        Enabled = true,
+        FolderName = "StarCrowAimHub",
+        FileName = "UniversalConfig"
+    }
 })
 
 local AimTab = Window:CreateTab("Silent Aim", nil)
 AimTab:CreateSection("Target Selection")
-AimTab:CreateToggle({ Name = "Silent Aim Player", CurrentValue = false, Callback = function(v) S.Config.AimPlayer = v if v then InitSilentAimHook() end end })
+AimTab:CreateToggle({ Name = "Silent Aim Player", Flag = "AimPlayer", CurrentValue = false, Callback = function(v) S.Config.AimPlayer = v if v then InitSilentAimHook() end end })
 
-SilentAimNPCToggle = AimTab:CreateToggle({ 
-    Name = "Silent Aim NPC", 
-    CurrentValue = false, 
-    Callback = function(v) 
-        S.Config.AimNPC = v 
-        if v then InitSilentAimHook() end 
-        
+SilentAimNPCToggle = AimTab:CreateToggle({
+    Name = "Silent Aim NPC",
+    Flag = "AimNPC",
+    CurrentValue = false,
+    Callback = function(v)
+        S.Config.AimNPC = v
+        if v then InitSilentAimHook() end
         if v then
             aimGrad.Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0,   Color3.fromRGB(170, 70, 255)),
-                ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 180, 255)), 
-                ColorSequenceKeypoint.new(1,   Color3.fromRGB(170, 70, 255)),
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(170, 70, 255)),
+                ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 180, 255)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(170, 70, 255))
             })
         else
             aimGrad.Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0,   Color3.fromRGB(60, 0, 120)),   
-                ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 100, 200)),  
-                ColorSequenceKeypoint.new(1,   Color3.fromRGB(60, 0, 120)),   
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(60, 0, 120)),
+                ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 100, 200)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(60, 0, 120))
             })
         end
-    end 
+    end
 })
 
-AimTab:CreateToggle({ 
-    Name = "Show Float Aim NPC", 
-    CurrentValue = false, 
-    Callback = function(v) 
-        AimNPCBtn.Visible = v 
-    end 
-})
-
-AimTab:CreateToggle({ Name = "Team Check", CurrentValue = false, Callback = function(v) S.Config.TeamCheck = v end })
-AimTab:CreateToggle({ Name = "Friend Check", CurrentValue = false, Callback = function(v) S.Config.FriendCheck = v end })
-AimTab:CreateToggle({ Name = "Wall Check", CurrentValue = false, Callback = function(v) S.Config.WallCheck = v end })
-AimTab:CreateDropdown({ Name = "Target Mode", Options = {"Global", "FOV"}, CurrentOption = {"FOV"}, Callback = function(o) S.Config.AimMode = (type(o)=="table") and o[1] or o end })
+AimTab:CreateToggle({ Name = "Show Float Aim NPC", Flag = "ShowFloatAimNPC", CurrentValue = false, Callback = function(v) AimNPCBtn.Visible = v end })
+AimTab:CreateToggle({ Name = "Team Check", Flag = "TeamCheck", CurrentValue = false, Callback = function(v) S.Config.TeamCheck = v end })
+AimTab:CreateToggle({ Name = "Friend Check", Flag = "FriendCheck", CurrentValue = false, Callback = function(v) S.Config.FriendCheck = v end })
+AimTab:CreateToggle({ Name = "Wall Check", Flag = "WallCheck", CurrentValue = false, Callback = function(v) S.Config.WallCheck = v end })
+AimTab:CreateDropdown({ Name = "Target Mode", Flag = "AimMode", Options = {"Global", "FOV"}, CurrentOption = {"FOV"}, Callback = function(o) S.Config.AimMode = (type(o) == "table") and o[1] or o end })
 
 AimTab:CreateSection("Trigger & Weapon Logic")
-AimTab:CreateDropdown({ Name = "Aim Part", Options = {"Head", "Body"}, CurrentOption = {"Head"}, Callback = function(o) local s = (type(o)=="table") and o[1] or o S.Config.AimPart = (s=="Body") and "HumanoidRootPart" or "Head" end })
-AimTab:CreateToggle({ Name = "No Tool Check", CurrentValue = false, Callback = function(v) S.Config.NoToolCheck = v end })
-AimTab:CreateToggle({ Name = "Click to Aim", CurrentValue = false, Callback = function(v) S.Config.ClickToAim = v end })
-AimTab:CreateSlider({ Name = "FOV Radius", Range = {50, 600}, Increment = 5, CurrentValue = 90, Callback = function(v) S.Config.FOVRadius = v end })
+AimTab:CreateDropdown({
+    Name = "Aim Part",
+    Flag = "AimPart",
+    Options = {"Head", "Body", "Nearest", "Random"},
+    CurrentOption = {"Head"},
+    Callback = function(o)
+        S.Config.AimPart = (type(o) == "table") and o[1] or o
+    end
+})
+AimTab:CreateSlider({ Name = "Hit Chance (%)", Flag = "HitChance", Range = {10, 100}, Increment = 5, CurrentValue = 100, Callback = function(v) S.Config.HitChance = v end })
+AimTab:CreateToggle({ Name = "No Tool Check", Flag = "NoToolCheck", CurrentValue = false, Callback = function(v) S.Config.NoToolCheck = v end })
+AimTab:CreateToggle({ Name = "Click to Aim", Flag = "ClickToAim", CurrentValue = false, Callback = function(v) S.Config.ClickToAim = v end })
+
+AimTab:CreateSection("FOV Settings")
+AimTab:CreateToggle({ Name = "Show FOV Circle", Flag = "ShowFOV", CurrentValue = true, Callback = function(v) S.Config.ShowFOV = v end })
+AimTab:CreateToggle({ Name = "FOV Follow Mouse", Flag = "FOVFollowMouse", CurrentValue = false, Callback = function(v) S.Config.FOVFollowMouse = v end })
+AimTab:CreateToggle({ Name = "Show Snapline", Flag = "ShowSnapline", CurrentValue = false, Callback = function(v) S.Config.ShowSnapline = v end })
+AimTab:CreateSlider({ Name = "FOV Radius", Flag = "FOVRadius", Range = {50, 600}, Increment = 5, CurrentValue = 90, Callback = function(v) S.Config.FOVRadius = v end })
 
 local PlayerTab = Window:CreateTab("Player", nil)
-PlayerTab:CreateSection("Visuals")
-PlayerTab:CreateToggle({ Name = "ESP (Name | Dist | HP)", CurrentValue = false, Callback = function(v) S.Config.ESPEnabled = v end })
+PlayerTab:CreateSection("Visuals (ESP)")
+PlayerTab:CreateToggle({ Name = "ESP Player (Name | Dist | HP)", Flag = "ESPEnabled", CurrentValue = false, Callback = function(v) S.Config.ESPEnabled = v if not v then updateESP() end end })
+PlayerTab:CreateToggle({ Name = "ESP Team Check", Flag = "ESPTeamCheck", CurrentValue = false, Callback = function(v) S.Config.ESPTeamCheck = v end })
+PlayerTab:CreateToggle({ Name = "ESP Chams (Highlight)", Flag = "ESPChamsEnabled", CurrentValue = true, Callback = function(v) S.Config.ESPChamsEnabled = v end })
+PlayerTab:CreateToggle({ Name = "ESP NPC", Flag = "ESPNPCEnabled", CurrentValue = false, Callback = function(v) S.Config.ESPNPCEnabled = v if not v then updateESP() end end })
+PlayerTab:CreateSlider({ Name = "ESP Max Distance", Flag = "ESPMaxDistance", Range = {100, 5000}, Increment = 50, CurrentValue = 1500, Callback = function(v) S.Config.ESPMaxDistance = v end })
 
 PlayerTab:CreateSection("Lighting Mods")
-PlayerTab:CreateToggle({ Name = "NoFog", CurrentValue = false, Callback = function(v) S.Config.NoFog = v end })
-PlayerTab:CreateToggle({ Name = "Loop FB (Fullbright)", CurrentValue = false, Callback = function(v) S.Config.FullBright = v end })
+PlayerTab:CreateToggle({ Name = "NoFog", Flag = "NoFog", CurrentValue = false, Callback = function(v) S.Config.NoFog = v if not v then RestoreLighting() end end })
+PlayerTab:CreateToggle({ Name = "Loop FB (Fullbright)", Flag = "FullBright", CurrentValue = false, Callback = function(v) S.Config.FullBright = v if not v then RestoreLighting() end end })
 
 PlayerTab:CreateSection("Movement")
-PlayerTab:CreateToggle({ Name = "Enable Loop Speed", CurrentValue = false, Callback = function(v) S.Config.LoopSpeedEnabled = v end })
-PlayerTab:CreateSlider({ Name = "Walk Speed", Range = {16, 250}, Increment = 1, CurrentValue = 30, Callback = function(v) S.Config.WalkSpeed = v end })
-PlayerTab:CreateToggle({ Name = "Infinite Jump", CurrentValue = false, Callback = function(v) S.Config.InfJumpEnabled = v end })
-PlayerTab:CreateToggle({ Name = "Noclip", CurrentValue = false, Callback = function(v) S.Config.NoclipEnabled = v end })
+PlayerTab:CreateToggle({ Name = "Enable Loop Speed", Flag = "LoopSpeedEnabled", CurrentValue = false, Callback = function(v) S.Config.LoopSpeedEnabled = v if not v then RestoreWalkSpeed() end end })
+PlayerTab:CreateSlider({ Name = "Walk Speed", Flag = "WalkSpeed", Range = {16, 250}, Increment = 1, CurrentValue = 30, Callback = function(v) S.Config.WalkSpeed = v end })
+PlayerTab:CreateToggle({ Name = "Infinite Jump", Flag = "InfJumpEnabled", CurrentValue = false, Callback = function(v) S.Config.InfJumpEnabled = v end })
+PlayerTab:CreateToggle({ Name = "Noclip", Flag = "NoclipEnabled", CurrentValue = false, Callback = function(v) S.Config.NoclipEnabled = v if not v then RestoreNoclip() end end })
 
 local ExtraTab = Window:CreateTab("Extra", nil)
-
-ExtraTab:CreateToggle({ Name = "Enable Prediction", CurrentValue = false, Callback = function(v) S.Config.Prediction = v end })
-ExtraTab:CreateSlider({ Name = "Prediction Factor", Range = {0.05, 0.4}, Increment = 0.01, CurrentValue = 0.15, Callback = function(v) S.Config.PredictionFactor = v end })
+ExtraTab:CreateSection("Prediction")
+ExtraTab:CreateToggle({ Name = "Enable Prediction", Flag = "Prediction", CurrentValue = false, Callback = function(v) S.Config.Prediction = v end })
+ExtraTab:CreateToggle({ Name = "Auto Ping Prediction", Flag = "AutoPingPrediction", CurrentValue = false, Callback = function(v) S.Config.AutoPingPrediction = v end })
+ExtraTab:CreateSlider({ Name = "Prediction Factor", Flag = "PredictionFactor", Range = {0.02, 0.45}, Increment = 0.01, CurrentValue = 0.15, Callback = function(v) S.Config.PredictionFactor = v end })
+ExtraTab:CreateSlider({ Name = "Bullet Drop Compensation", Flag = "BulletDrop", Range = {0, 10}, Increment = 0.5, CurrentValue = 0, Callback = function(v) S.Config.BulletDrop = v end })
 
 ExtraTab:CreateSection("Float Buttons Settings")
-ExtraTab:CreateSlider({ 
-    Name = "Float Button Size", 
-    Range = {40, 150}, 
-    Increment = 5, 
+ExtraTab:CreateSlider({
+    Name = "Float Button Size",
+    Flag = "FloatButtonSize",
+    Range = {40, 150},
+    Increment = 5,
     CurrentValue = 50,
-    Callback = function(v) 
-        AuraBtn.Size = UDim2.new(0, v, 0, v)
+    Callback = function(v)
+        S.Config.FloatButtonSize = v
         AimNPCBtn.Size = UDim2.new(0, v, 0, v)
-    end 
+    end
 })
 
 ExtraTab:CreateSection("UI Settings")
-ExtraTab:CreateButton({ Name = "Destroy UI", Callback = function() 
-    fovGui:Destroy() 
-    FloatGui:Destroy() 
-    Rayfield:Destroy() 
-end })
+ExtraTab:CreateButton({ Name = "Destroy UI & Unload", Callback = UnloadScript })
 
-UserInputService.InputBegan:Connect(function(i, p) if not p and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then S.Config.IsTapping = true end end)
-UserInputService.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then S.Config.IsTapping = false end end)
+TrackConnection(UserInputService.InputBegan:Connect(function(i, p)
+    if not p and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
+        S.Config.IsTapping = true
+        hitChanceCache.expiresAt = 0
+        randomPartCache.nextRollAt = 0
+    end
+end))
+TrackConnection(UserInputService.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+        S.Config.IsTapping = false
+    end
+end))
+
+Rayfield:LoadConfiguration()
