@@ -1,0 +1,285 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+
+local Config = {
+    enabled = false,
+    autoEquip = true,
+    selectedTool = nil,
+    delay = 0.1,
+}
+
+local delays = { 0.05, 0.1, 0.15, 0.2 }
+local delayIdx = 2
+local combo = 1
+local lastAttack = 0
+
+local function getChar()
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hum and hrp and hum.Health > 0 then
+        return char, hum, hrp
+    end
+    return nil
+end
+
+local function getInventoryTools()
+    local tools, seen = {}, {}
+    local containers = { LocalPlayer.Character, LocalPlayer:FindFirstChildOfClass("Backpack") }
+    for _, container in pairs(containers) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") and not seen[item.Name] then
+                    seen[item.Name] = true
+                    table.insert(tools, item.Name)
+                end
+            end
+        end
+    end
+    table.sort(tools)
+    return tools
+end
+
+local function equipSelected(char, hum)
+    if not Config.selectedTool then return end
+    if char:FindFirstChild(Config.selectedTool) then return end
+    local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+    local tool = bp and bp:FindFirstChild(Config.selectedTool)
+    if tool then
+        hum:EquipTool(tool)
+    end
+end
+
+local function doFastAttack(tool)
+    local char, hum = getChar()
+    if not char or not tool or not tool:IsA("Tool") or tool.Parent ~= char or not tool.Enabled then
+        return
+    end
+
+    -- 1. Ưu tiên RemoteEvent với tham số mới "CM1" (combo 1 -> 4)
+    local remoteEvent = tool:FindFirstChild("RemoteEvent")
+    if remoteEvent and remoteEvent:IsA("RemoteEvent") then
+        remoteEvent:FireServer("CM1", combo)
+        combo = (combo % 4) + 1
+        return
+    end
+
+    -- 2. Reset cooldown nếu vũ khí dùng M1Remote
+    local m1Remote = tool:FindFirstChild("M1Remote")
+    if m1Remote and m1Remote:IsA("RemoteEvent") then
+        m1Remote:FireServer(1)
+        hum:UnequipTools()
+        local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+        if LocalPlayer.Character == char and hum.Health > 0 and tool.Parent == bp then
+            hum:EquipTool(tool)
+        end
+        return
+    end
+
+    -- 3. Vũ khí dùng Remote thường
+    local remote = tool:FindFirstChild("Remote")
+    if remote and remote:IsA("RemoteEvent") then
+        remote:FireServer(combo)
+        combo = (combo % 4) + 1
+        return
+    end
+
+    -- 4. Dự phòng
+    tool:Activate()
+end
+
+local hbConn = RunService.Heartbeat:Connect(function()
+    if not Config.enabled then return end
+    pcall(function()
+        local char, hum = getChar()
+        if not char then return end
+        if Config.autoEquip then
+            equipSelected(char, hum)
+        end
+        local tool = char:FindFirstChildOfClass("Tool")
+        if not tool then return end
+        if Config.selectedTool and tool.Name ~= Config.selectedTool then return end
+
+        local now = os.clock()
+        if now - lastAttack >= Config.delay then
+            lastAttack = now
+            doFastAttack(tool)
+        end
+    end)
+end)
+
+-- ============================================================================
+-- GIAO DIỆN TEST NHỎ GỌN (DRAGGABLE)
+-- ============================================================================
+local guiParent = pcall(function() return CoreGui.Name end) and CoreGui or LocalPlayer:WaitForChild("PlayerGui")
+if guiParent:FindFirstChild("FastAttackTestUI") then
+    guiParent.FastAttackTestUI:Destroy()
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "FastAttackTestUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = guiParent
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.new(0, 240, 0, 300)
+Main.Position = UDim2.new(0.5, -120, 0.5, -150)
+Main.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+Main.BorderSizePixel = 0
+Main.Active = true
+Main.Draggable = true
+Main.Parent = ScreenGui
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 8)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -35, 0, 32)
+Title.Position = UDim2.new(0, 10, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "Fast Attack (CM1 Fix)"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 14
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Main
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 26, 0, 26)
+CloseBtn.Position = UDim2.new(1, -30, 0, 3)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.new(1, 1, 1)
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 13
+CloseBtn.Parent = Main
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 6)
+
+CloseBtn.MouseButton1Click:Connect(function()
+    Config.enabled = false
+    if hbConn then hbConn:Disconnect() end
+    ScreenGui:Destroy()
+end)
+
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Size = UDim2.new(1, -20, 0, 32)
+ToggleBtn.Position = UDim2.new(0, 10, 0, 38)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(55, 55, 68)
+ToggleBtn.Text = "Fast Attack: OFF"
+ToggleBtn.TextColor3 = Color3.fromRGB(255, 110, 110)
+ToggleBtn.Font = Enum.Font.GothamBold
+ToggleBtn.TextSize = 13
+ToggleBtn.Parent = Main
+Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(0, 6)
+
+ToggleBtn.MouseButton1Click:Connect(function()
+    Config.enabled = not Config.enabled
+    if Config.enabled then
+        ToggleBtn.Text = "Fast Attack: ON"
+        ToggleBtn.TextColor3 = Color3.fromRGB(110, 255, 140)
+        ToggleBtn.BackgroundColor3 = Color3.fromRGB(35, 80, 50)
+    else
+        ToggleBtn.Text = "Fast Attack: OFF"
+        ToggleBtn.TextColor3 = Color3.fromRGB(255, 110, 110)
+        ToggleBtn.BackgroundColor3 = Color3.fromRGB(55, 55, 68)
+    end
+end)
+
+local SpeedBtn = Instance.new("TextButton")
+SpeedBtn.Size = UDim2.new(1, -20, 0, 26)
+SpeedBtn.Position = UDim2.new(0, 10, 0, 76)
+SpeedBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+SpeedBtn.Text = "Delay: 0.1s (Bấm để đổi)"
+SpeedBtn.TextColor3 = Color3.fromRGB(220, 220, 235)
+SpeedBtn.Font = Enum.Font.Gotham
+SpeedBtn.TextSize = 12
+SpeedBtn.Parent = Main
+Instance.new("UICorner", SpeedBtn).CornerRadius = UDim.new(0, 6)
+
+SpeedBtn.MouseButton1Click:Connect(function()
+    delayIdx = (delayIdx % #delays) + 1
+    Config.delay = delays[delayIdx]
+    SpeedBtn.Text = "Delay: " .. tostring(Config.delay) .. "s (Bấm để đổi)"
+end)
+
+local SelectedLabel = Instance.new("TextLabel")
+SelectedLabel.Size = UDim2.new(1, -85, 0, 24)
+SelectedLabel.Position = UDim2.new(0, 10, 0, 108)
+SelectedLabel.BackgroundTransparency = 1
+SelectedLabel.Text = "Đã chọn: Chưa chọn"
+SelectedLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
+SelectedLabel.Font = Enum.Font.Gotham
+SelectedLabel.TextSize = 12
+SelectedLabel.TextXAlignment = Enum.TextXAlignment.Left
+SelectedLabel.TextTruncate = Enum.TextTruncate.AtEnd
+SelectedLabel.Parent = Main
+
+local RefreshBtn = Instance.new("TextButton")
+RefreshBtn.Size = UDim2.new(0, 65, 0, 24)
+RefreshBtn.Position = UDim2.new(1, -75, 0, 108)
+RefreshBtn.BackgroundColor3 = Color3.fromRGB(50, 95, 160)
+RefreshBtn.Text = "Làm mới"
+RefreshBtn.TextColor3 = Color3.new(1, 1, 1)
+RefreshBtn.Font = Enum.Font.GothamBold
+RefreshBtn.TextSize = 11
+RefreshBtn.Parent = Main
+Instance.new("UICorner", RefreshBtn).CornerRadius = UDim.new(0, 5)
+
+local ListFrame = Instance.new("ScrollingFrame")
+ListFrame.Size = UDim2.new(1, -20, 1, -148)
+ListFrame.Position = UDim2.new(0, 10, 0, 138)
+ListFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+ListFrame.BorderSizePixel = 0
+ListFrame.ScrollBarThickness = 4
+ListFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+ListFrame.Parent = Main
+Instance.new("UICorner", ListFrame).CornerRadius = UDim.new(0, 6)
+
+local UIList = Instance.new("UIListLayout")
+UIList.Padding = UDim.new(0, 4)
+UIList.Parent = ListFrame
+
+local UIPad = Instance.new("UIPadding")
+UIPad.PaddingTop = UDim.new(0, 5)
+UIPad.PaddingLeft = UDim.new(0, 5)
+UIPad.PaddingRight = UDim.new(0, 5)
+UIPad.Parent = ListFrame
+
+local function refreshToolList()
+    for _, child in ipairs(ListFrame:GetChildren()) do
+        if child:IsA("TextButton") then
+            child:Destroy()
+        end
+    end
+
+    local tools = getInventoryTools()
+    for _, toolName in ipairs(tools) do
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, 0, 0, 28)
+        btn.BackgroundColor3 = (Config.selectedTool == toolName)
+            and Color3.fromRGB(45, 115, 75)
+            or Color3.fromRGB(36, 36, 44)
+        btn.Text = toolName
+        btn.TextColor3 = Color3.new(1, 1, 1)
+        btn.Font = Enum.Font.Gotham
+        btn.TextSize = 12
+        btn.Parent = ListFrame
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+
+        btn.MouseButton1Click:Connect(function()
+            Config.selectedTool = toolName
+            SelectedLabel.Text = "Đã chọn: " .. toolName
+            refreshToolList()
+            local char, hum = getChar()
+            if char then
+                equipSelected(char, hum)
+            end
+        end)
+    end
+
+    ListFrame.CanvasSize = UDim2.new(0, 0, 0, #tools * 32 + 10)
+end
+
+RefreshBtn.MouseButton1Click:Connect(refreshToolList)
+refreshToolList()
