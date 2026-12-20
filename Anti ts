@@ -1,0 +1,395 @@
+if type(_G.__AntiTSTestStop) == "function" then
+    pcall(_G.__AntiTSTestStop)
+end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+local LocalPlayer = Players.LocalPlayer
+
+local running = true
+local cfg = {
+    AntiTS = false,
+    NoGray = false,
+    AutoDodge = false
+}
+
+local tsActive = false
+local tsStartedAt = 0
+local savedWalkSpeed = nil
+local dodgeReturnCF = nil
+local dodgeActive = false
+local unfrozenCount = 0
+
+local conns = {}
+local charConns = {}
+local statusLbl
+
+local function track(c, bucket)
+    if c then
+        local list = bucket or conns
+        list[#list + 1] = c
+    end
+    return c
+end
+
+local function clearList(list)
+    for i = #list, 1, -1 do
+        pcall(function()
+            list[i]:Disconnect()
+        end)
+        list[i] = nil
+    end
+end
+
+local function setStatus(text)
+    if statusLbl and statusLbl.Parent then
+        statusLbl.Text = text
+    end
+end
+
+local function getCharParts()
+    local char = LocalPlayer.Character
+    if not char then
+        return nil, nil, nil
+    end
+    return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
+end
+
+local function unfreezeNow()
+    local char, _, hum = getCharParts()
+    if not char then
+        return
+    end
+    local count = 0
+    for _, d in ipairs(char:GetDescendants()) do
+        if d:IsA("BasePart") and d.Anchored then
+            d.Anchored = false
+            count = count + 1
+        end
+    end
+    if count > 0 then
+        unfrozenCount = unfrozenCount + count
+    end
+    local stoppedVal = char:FindFirstChild("InStoppedTime", true)
+    if stoppedVal and stoppedVal:IsA("BoolValue") and stoppedVal.Value then
+        pcall(function()
+            stoppedVal.Value = false
+        end)
+    end
+    local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
+    if bp then
+        local dis = bp:FindFirstChild("Disabled2")
+        if dis then
+            if dis:IsA("BoolValue") then
+                pcall(function()
+                    dis.Value = false
+                end)
+            end
+            pcall(function()
+                dis:Destroy()
+            end)
+        end
+    end
+    if hum and savedWalkSpeed and savedWalkSpeed > 16 and hum.WalkSpeed < savedWalkSpeed then
+        hum.WalkSpeed = savedWalkSpeed
+    end
+end
+
+local function clearGrayNow()
+    local ts1 = Lighting:FindFirstChild("TS1")
+    if ts1 and ts1:IsA("ColorCorrectionEffect") then
+        if ts1.Saturation ~= 0 then
+            ts1.Saturation = 0
+        end
+    end
+end
+
+local function triggerDodge()
+    if not cfg.AutoDodge or dodgeActive then
+        return
+    end
+    local _, hrp, hum = getCharParts()
+    if not hrp or not hum or hum.Health <= 0 then
+        return
+    end
+    dodgeReturnCF = hrp.CFrame
+    dodgeActive = true
+    hrp.CFrame = hrp.CFrame + Vector3.new(0, 220, 0)
+    hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+    setStatus("TS! Dodged Y+220")
+end
+
+local function endDodge()
+    if not dodgeActive then
+        return
+    end
+    dodgeActive = false
+    local _, hrp, hum = getCharParts()
+    if hrp and hum and hum.Health > 0 and dodgeReturnCF then
+        hrp.CFrame = dodgeReturnCF
+        hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+    end
+    dodgeReturnCF = nil
+end
+
+local function onTSStart()
+    tsActive = true
+    tsStartedAt = os.clock()
+    unfrozenCount = 0
+    local _, _, hum = getCharParts()
+    if hum and hum.WalkSpeed > 16 then
+        savedWalkSpeed = hum.WalkSpeed
+    end
+    if cfg.AutoDodge then
+        triggerDodge()
+    end
+    if cfg.AntiTS then
+        unfreezeNow()
+        setStatus("TS! Anti-TS active")
+    end
+    if cfg.NoGray then
+        clearGrayNow()
+    end
+end
+
+local function onTSEnd()
+    tsActive = false
+    if dodgeActive then
+        task.delay(0.15, function()
+            if running and not tsActive then
+                endDodge()
+            end
+        end)
+    end
+    if cfg.AntiTS then
+        unfreezeNow()
+    end
+    setStatus("Idle | Last unfreeze: " .. tostring(unfrozenCount))
+end
+
+local function watchCharacter(char)
+    clearList(charConns)
+    if not char then
+        return
+    end
+    local function bindPart(p)
+        if not p:IsA("BasePart") then
+            return
+        end
+        track(p:GetPropertyChangedSignal("Anchored"):Connect(function()
+            if running and cfg.AntiTS and p.Anchored then
+                if tsActive or (os.clock() - tsStartedAt) <= 12 then
+                    p.Anchored = false
+                    unfrozenCount = unfrozenCount + 1
+                    setStatus("TS! Unfroze (" .. tostring(unfrozenCount) .. ")")
+                end
+            end
+        end), charConns)
+    end
+    local function bindStoppedVal(v)
+        if v:IsA("BoolValue") and v.Name == "InStoppedTime" then
+            track(v.Changed:Connect(function(val)
+                if not running then
+                    return
+                end
+                if val == true then
+                    onTSStart()
+                elseif val == false then
+                    onTSEnd()
+                end
+            end), charConns)
+        end
+    end
+    for _, d in ipairs(char:GetDescendants()) do
+        bindPart(d)
+        bindStoppedVal(d)
+    end
+    track(char.DescendantAdded:Connect(function(d)
+        bindPart(d)
+        bindStoppedVal(d)
+    end), charConns)
+end
+
+if LocalPlayer.Character then
+    watchCharacter(LocalPlayer.Character)
+end
+track(LocalPlayer.CharacterAdded:Connect(function(newChar)
+    dodgeActive = false
+    dodgeReturnCF = nil
+    task.wait(0.2)
+    watchCharacter(newChar)
+end))
+
+for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+    if desc:IsA("RemoteEvent") and desc.Name == "TSEffect" then
+        track(desc.OnClientEvent:Connect(function(action)
+            if not running then
+                return
+            end
+            if action == "Start" then
+                onTSStart()
+            elseif action == "End" then
+                onTSEnd()
+            end
+        end))
+    end
+end
+
+track(RunService.Heartbeat:Connect(function()
+    if not running then
+        return
+    end
+    if tsActive and (os.clock() - tsStartedAt) > 15 then
+        onTSEnd()
+    end
+    if cfg.NoGray then
+        clearGrayNow()
+    end
+    if dodgeActive and tsActive then
+        local _, hrp = getCharParts()
+        if hrp and dodgeReturnCF then
+            hrp.CFrame = dodgeReturnCF + Vector3.new(0, 220, 0)
+            hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+        end
+    end
+    if cfg.AntiTS and tsActive then
+        unfreezeNow()
+    end
+end))
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "AntiTSTestUI"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 99999
+pcall(function()
+    gui.Parent = CoreGui
+end)
+if not gui.Parent then
+    gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 215, 0, 152)
+frame.Position = UDim2.new(0.5, -107, 0, 50)
+frame.BackgroundColor3 = Color3.fromRGB(20, 22, 30)
+frame.BackgroundTransparency = 0.08
+frame.Active = true
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+local stroke = Instance.new("UIStroke", frame)
+stroke.Color = Color3.fromRGB(95, 135, 255)
+stroke.Thickness = 1.5
+
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 28)
+header.BackgroundColor3 = Color3.fromRGB(28, 32, 46)
+header.Parent = frame
+Instance.new("UICorner", header).CornerRadius = UDim.new(0, 10)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -34, 1, 0)
+title.Position = UDim2.new(0, 10, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "Anti-TS Test"
+title.TextColor3 = Color3.fromRGB(235, 240, 255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 13
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = header
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 24, 0, 22)
+closeBtn.Position = UDim2.new(1, -28, 0, 3)
+closeBtn.BackgroundColor3 = Color3.fromRGB(185, 55, 55)
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 12
+closeBtn.Parent = header
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+
+local function makeToggle(label, key, yPos)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -16, 0, 28)
+    btn.Position = UDim2.new(0, 8, 0, yPos)
+    btn.BackgroundColor3 = Color3.fromRGB(42, 46, 62)
+    btn.TextColor3 = Color3.fromRGB(235, 240, 255)
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 12
+    btn.Text = label .. ": OFF"
+    btn.Parent = frame
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 7)
+
+    btn.MouseButton1Click:Connect(function()
+        cfg[key] = not cfg[key]
+        btn.Text = label .. (cfg[key] and ": ON" or ": OFF")
+        btn.BackgroundColor3 = cfg[key] and Color3.fromRGB(45, 155, 90) or Color3.fromRGB(42, 46, 62)
+        if key == "AntiTS" and cfg[key] and tsActive then
+            unfreezeNow()
+        elseif key == "NoGray" and cfg[key] then
+            clearGrayNow()
+        elseif key == "AutoDodge" and not cfg[key] and dodgeActive then
+            endDodge()
+        end
+    end)
+    return btn
+end
+
+makeToggle("Anti-TS (Unfreeze)", "AntiTS", 34)
+makeToggle("No Gray Screen", "NoGray", 67)
+makeToggle("Dodge TS (Y+220)", "AutoDodge", 100)
+
+statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(1, -16, 0, 18)
+statusLbl.Position = UDim2.new(0, 8, 0, 131)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "Idle | Ready"
+statusLbl.TextColor3 = Color3.fromRGB(165, 185, 230)
+statusLbl.Font = Enum.Font.Gotham
+statusLbl.TextSize = 11
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusLbl.Parent = frame
+
+local dragging, dragInput, dragStart, startPos
+track(header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragInput = input
+        dragStart = input.Position
+        startPos = frame.Position
+    end
+end))
+track(UserInputService.InputChanged:Connect(function(input)
+    if not dragging then
+        return
+    end
+    if (input == dragInput and input.UserInputType == Enum.UserInputType.Touch) or (dragInput and dragInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then
+        local delta = input.Position - dragStart
+        frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end))
+track(UserInputService.InputEnded:Connect(function(input)
+    if dragging and (input == dragInput or (dragInput and dragInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseButton1)) then
+        dragging = false
+        dragInput = nil
+    end
+end))
+
+local function stopAll()
+    running = false
+    endDodge()
+    clearList(charConns)
+    clearList(conns)
+    if gui and gui.Parent then
+        pcall(function()
+            gui:Destroy()
+        end)
+    end
+end
+
+closeBtn.MouseButton1Click:Connect(stopAll)
+_G.__AntiTSTestStop = stopAll
