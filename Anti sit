@@ -1,0 +1,346 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+
+local env = type(getgenv) == "function" and getgenv() or _G
+if type(env.__AntiSitStop) == "function" then
+    pcall(env.__AntiSitStop)
+end
+
+local enabled = true
+local running = true
+local blockedCount = 0
+local seatCount = 0
+local lastTriggerAt = 0
+local conns = {}
+local charConns = {}
+local origDisabled = setmetatable({}, {__mode = "k"})
+
+local function connect(list, signal, fn)
+    local c = signal:Connect(fn)
+    list[#list + 1] = c
+    return c
+end
+
+local function clearList(list)
+    for i = #list, 1, -1 do
+        pcall(function()
+            list[i]:Disconnect()
+        end)
+        list[i] = nil
+    end
+end
+
+local function disableSeat(inst)
+    if not inst or not (inst:IsA("Seat") or inst:IsA("VehicleSeat")) then
+        return
+    end
+    if origDisabled[inst] == nil then
+        origDisabled[inst] = inst.Disabled
+        seatCount = seatCount + 1
+    end
+    if enabled and not inst.Disabled then
+        pcall(function()
+            inst.Disabled = true
+        end)
+    end
+end
+
+local function applyAllSeats(state)
+    task.spawn(function()
+        if state then
+            local n = 0
+            for _, d in ipairs(workspace:GetDescendants()) do
+                if not running or not enabled then
+                    return
+                end
+                if d:IsA("Seat") or d:IsA("VehicleSeat") then
+                    disableSeat(d)
+                end
+                n = n + 1
+                if n % 600 == 0 then
+                    task.wait()
+                end
+            end
+        else
+            for seat, wasDisabled in pairs(origDisabled) do
+                if seat and seat.Parent then
+                    pcall(function()
+                        seat.Disabled = wasDisabled
+                    end)
+                end
+            end
+        end
+    end)
+end
+
+local function forceUnsit(char, hum)
+    if not enabled or not hum or hum.Health <= 0 then
+        return
+    end
+    local seatPart = hum.SeatPart
+    if seatPart then
+        disableSeat(seatPart)
+        local weld = seatPart:FindFirstChild("SeatWeld")
+        if weld then
+            pcall(function()
+                weld:Destroy()
+            end)
+        end
+    end
+    if char then
+        for _, d in ipairs(char:GetDescendants()) do
+            if d:IsA("Weld") and d.Name == "SeatWeld" then
+                pcall(function()
+                    d:Destroy()
+                end)
+            end
+        end
+    end
+    hum.Sit = false
+    pcall(function()
+        hum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+        hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+    end)
+    local now = os.clock()
+    if now - lastTriggerAt > 0.2 then
+        blockedCount = blockedCount + 1
+        lastTriggerAt = now
+    end
+end
+
+local function bindCharacter(char)
+    clearList(charConns)
+    if not char then
+        return
+    end
+    local hum = char:FindFirstChildWhichIsA("Humanoid") or char:WaitForChild("Humanoid", 5)
+    if not hum or not running then
+        return
+    end
+    pcall(function()
+        hum:SetStateEnabled(Enum.HumanoidStateType.Seated, not enabled)
+    end)
+    if enabled and (hum.Sit or hum.SeatPart) then
+        forceUnsit(char, hum)
+    end
+    connect(charConns, hum.Seated, function(active)
+        if running and enabled and active then
+            forceUnsit(char, hum)
+        end
+    end)
+    connect(charConns, hum:GetPropertyChangedSignal("Sit"), function()
+        if running and enabled and hum.Sit then
+            forceUnsit(char, hum)
+        end
+    end)
+end
+
+connect(conns, workspace.DescendantAdded, function(d)
+    if running and enabled and (d:IsA("Seat") or d:IsA("VehicleSeat")) then
+        disableSeat(d)
+    end
+end)
+
+connect(conns, LocalPlayer.CharacterAdded, function(char)
+    if running then
+        bindCharacter(char)
+    end
+end)
+
+connect(conns, RunService.Heartbeat, function()
+    if not running or not enabled then
+        return
+    end
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildWhichIsA("Humanoid")
+    if hum and (hum.Sit or hum.SeatPart) then
+        forceUnsit(char, hum)
+    end
+end)
+
+local guiParent
+if type(gethui) == "function" then
+    local ok, h = pcall(gethui)
+    if ok and h then
+        guiParent = h
+    end
+end
+if not guiParent then
+    local ok, cg = pcall(function()
+        return game:GetService("CoreGui")
+    end)
+    guiParent = (ok and cg) or LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local oldGui = guiParent:FindFirstChild("AntiSitMiniUI")
+if oldGui then
+    oldGui:Destroy()
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "AntiSitMiniUI"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = guiParent
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 210, 0, 62)
+frame.Position = UDim2.new(0, 14, 0, 120)
+frame.BackgroundColor3 = Color3.fromRGB(20, 22, 30)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Parent = gui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 8)
+corner.Parent = frame
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(68, 198, 130)
+stroke.Thickness = 1.4
+stroke.Parent = frame
+
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(1, -34, 0, 28)
+toggleBtn.Position = UDim2.new(0, 6, 0, 6)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(42, 145, 92)
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 12
+toggleBtn.TextColor3 = Color3.fromRGB(240, 244, 248)
+toggleBtn.Text = "Anti-Sit: ON"
+toggleBtn.Parent = frame
+
+local tCorner = Instance.new("UICorner")
+tCorner.CornerRadius = UDim.new(0, 6)
+tCorner.Parent = toggleBtn
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 22, 0, 28)
+closeBtn.Position = UDim2.new(1, -26, 0, 6)
+closeBtn.BackgroundColor3 = Color3.fromRGB(190, 58, 70)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 12
+closeBtn.TextColor3 = Color3.fromRGB(240, 244, 248)
+closeBtn.Text = "X"
+closeBtn.Parent = frame
+
+local cCorner = Instance.new("UICorner")
+cCorner.CornerRadius = UDim.new(0, 6)
+cCorner.Parent = closeBtn
+
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(1, -12, 0, 20)
+statusLbl.Position = UDim2.new(0, 6, 0, 38)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Font = Enum.Font.GothamMedium
+statusLbl.TextSize = 11
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusLbl.TextColor3 = Color3.fromRGB(175, 190, 210)
+statusLbl.Text = "Status: Active | Seats: 0 | Blocked: 0"
+statusLbl.Parent = frame
+
+local dragging, dragInput, dragStart, startPos
+connect(conns, frame.InputBegan, function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = frame.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+connect(conns, frame.InputChanged, function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+connect(conns, UserInputService.InputChanged, function(input)
+    if dragging and input == dragInput then
+        local delta = input.Position - dragStart
+        frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+local function syncUI()
+    if enabled then
+        toggleBtn.Text = "Anti-Sit: ON"
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(42, 145, 92)
+        stroke.Color = Color3.fromRGB(68, 198, 130)
+        if os.clock() - lastTriggerAt < 1.2 and lastTriggerAt > 0 then
+            statusLbl.TextColor3 = Color3.fromRGB(255, 205, 85)
+            statusLbl.Text = string.format("Status: UNSEATED! | Blocked: %d", blockedCount)
+        else
+            statusLbl.TextColor3 = Color3.fromRGB(140, 225, 175)
+            statusLbl.Text = string.format("Status: Active | Seats: %d | Blocked: %d", seatCount, blockedCount)
+        end
+    else
+        toggleBtn.Text = "Anti-Sit: OFF"
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(70, 74, 92)
+        stroke.Color = Color3.fromRGB(95, 100, 120)
+        statusLbl.TextColor3 = Color3.fromRGB(165, 170, 185)
+        statusLbl.Text = "Status: Paused"
+    end
+end
+
+toggleBtn.MouseButton1Click:Connect(function()
+    enabled = not enabled
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildWhichIsA("Humanoid")
+    if hum then
+        pcall(function()
+            hum:SetStateEnabled(Enum.HumanoidStateType.Seated, not enabled)
+        end)
+        if enabled and (hum.Sit or hum.SeatPart) then
+            forceUnsit(char, hum)
+        end
+    end
+    applyAllSeats(enabled)
+    syncUI()
+end)
+
+local function stop()
+    if not running then
+        return
+    end
+    running = false
+    enabled = false
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildWhichIsA("Humanoid")
+    if hum then
+        pcall(function()
+            hum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+        end)
+    end
+    for seat, wasDisabled in pairs(origDisabled) do
+        if seat and seat.Parent then
+            pcall(function()
+                seat.Disabled = wasDisabled
+            end)
+        end
+    end
+    clearList(charConns)
+    clearList(conns)
+    if gui and gui.Parent then
+        gui:Destroy()
+    end
+end
+
+env.__AntiSitStop = stop
+closeBtn.MouseButton1Click:Connect(stop)
+
+applyAllSeats(true)
+if LocalPlayer.Character then
+    bindCharacter(LocalPlayer.Character)
+end
+
+task.spawn(function()
+    while running and gui.Parent do
+        syncUI()
+        task.wait(0.25)
+    end
+end)
