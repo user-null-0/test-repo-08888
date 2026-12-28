@@ -1,0 +1,451 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+
+local CONFIG = {
+    Range = 40,
+    AllyNames = "GrahamScyther,namlkun1407,memaydemquangonlam",
+    BubbleColor = Color3.fromRGB(0, 170, 255),
+    BubbleTransparency = 0.6,
+    FriendCheckEnabled = false
+}
+
+local isAiming = false
+local cachedCharacter = nil
+local cachedRootPart = nil
+local friendCache = {}
+local checkingFriends = {}
+
+local function ParseAllyNames()
+    local allies = {}
+    for name in string.gmatch(CONFIG.AllyNames, "([^,]+)") do
+        local trimmed = name:match("^%s*(.-)%s*$")
+        if trimmed ~= "" then
+            table.insert(allies, trimmed)
+        end
+    end
+    return allies
+end
+
+local function CheckFriendAsync(player)
+    if not player or player == LocalPlayer then return end
+    local userId = player.UserId
+    if friendCache[userId] ~= nil or checkingFriends[userId] then return end
+    checkingFriends[userId] = true
+    task.spawn(function()
+        local ok, result = pcall(function()
+            return LocalPlayer:IsFriendsWith(userId)
+        end)
+        if ok then
+            friendCache[userId] = result
+        else
+            friendCache[userId] = false
+        end
+        checkingFriends[userId] = nil
+    end)
+end
+
+for _, player in ipairs(Players:GetPlayers()) do
+    CheckFriendAsync(player)
+end
+
+Players.PlayerAdded:Connect(function(player)
+    CheckFriendAsync(player)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+    friendCache[player.UserId] = nil
+    checkingFriends[player.UserId] = nil
+end)
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "Mobile"
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+ScreenGui.ResetOnSpawn = false
+
+local MainFrame = Instance.new("ImageLabel")
+MainFrame.Name = "MainFrame"
+MainFrame.Parent = ScreenGui
+MainFrame.Image = "rbxassetid://122727189017649"
+MainFrame.ScaleType = Enum.ScaleType.Stretch
+MainFrame.BackgroundTransparency = 1
+MainFrame.Position = UDim2.new(0.5, -140, 0.15, 0)
+MainFrame.Size = UDim2.new(0, 280, 0, 340)
+MainFrame.Active = true
+MainFrame.Draggable = true
+
+local MainStroke = Instance.new("UIStroke")
+MainStroke.Color = Color3.fromRGB(0, 120, 215)
+MainStroke.Thickness = 2
+MainStroke.Parent = MainFrame
+
+local Header = Instance.new("TextLabel")
+Header.Parent = MainFrame
+Header.BackgroundColor3 = Color3.fromRGB(0, 120, 215)
+Header.Size = UDim2.new(1, 0, 0, 40)
+Header.Font = Enum.Font.GothamBold
+Header.Text = "Blue Sea Hub"
+Header.TextColor3 = Color3.fromRGB(255, 255, 255)
+Header.TextSize = 16
+
+local HeaderCorner = Instance.new("UICorner")
+HeaderCorner.CornerRadius = UDim.new(0, 10)
+HeaderCorner.Parent = Header
+
+local ToggleBtn = Instance.new("ImageButton")
+ToggleBtn.Parent = ScreenGui
+ToggleBtn.Image = "rbxassetid://122727189017649"
+ToggleBtn.ScaleType = Enum.ScaleType.Stretch
+ToggleBtn.BackgroundTransparency = 1
+ToggleBtn.Position = UDim2.new(0.02, 0, 0.5, 0)
+ToggleBtn.Size = UDim2.new(0, 45, 0, 45)
+ToggleBtn.Active = true
+ToggleBtn.Draggable = true
+
+local ToggleBtnStroke = Instance.new("UIStroke")
+ToggleBtnStroke.Color = Color3.fromRGB(0, 120, 215)
+ToggleBtnStroke.Thickness = 2
+ToggleBtnStroke.Parent = ToggleBtn
+
+local ToggleCorner = Instance.new("UICorner")
+ToggleCorner.CornerRadius = UDim.new(0, 22)
+ToggleCorner.Parent = ToggleBtn
+
+local ToggleBtnText = Instance.new("TextLabel")
+ToggleBtnText.Parent = ToggleBtn
+ToggleBtnText.BackgroundTransparency = 1
+ToggleBtnText.Size = UDim2.new(1, 0, 1, 0)
+ToggleBtnText.Font = Enum.Font.GothamBold
+ToggleBtnText.Text = "☰"
+ToggleBtnText.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleBtnText.TextSize = 22
+
+local guiVisible = true
+ToggleBtn.MouseButton1Click:Connect(function()
+    guiVisible = not guiVisible
+    MainFrame.Visible = guiVisible
+    ToggleBtnText.Text = guiVisible and "☰" or "+"
+end)
+
+local AimFloatBtn = Instance.new("ImageButton")
+AimFloatBtn.Name = "AimFloatBtn"
+AimFloatBtn.Parent = ScreenGui
+AimFloatBtn.Image = "rbxassetid://122727189017649"
+AimFloatBtn.ScaleType = Enum.ScaleType.Stretch
+AimFloatBtn.BackgroundTransparency = 1
+AimFloatBtn.Position = UDim2.new(0.02, 0, 0.5, 55)
+AimFloatBtn.Size = UDim2.new(0, 45, 0, 45)
+AimFloatBtn.Active = true
+AimFloatBtn.Draggable = true
+
+local AimFloatStroke = Instance.new("UIStroke")
+AimFloatStroke.Color = Color3.fromRGB(255, 80, 80)
+AimFloatStroke.Thickness = 2
+AimFloatStroke.Parent = AimFloatBtn
+
+local AimFloatCorner = Instance.new("UICorner")
+AimFloatCorner.CornerRadius = UDim.new(0, 22)
+AimFloatCorner.Parent = AimFloatBtn
+
+local AimFloatText = Instance.new("TextLabel")
+AimFloatText.Parent = AimFloatBtn
+AimFloatText.BackgroundTransparency = 1
+AimFloatText.Size = UDim2.new(1, 0, 1, 0)
+AimFloatText.Font = Enum.Font.GothamBold
+AimFloatText.Text = "AIM\nOFF"
+AimFloatText.TextColor3 = Color3.fromRGB(255, 80, 80)
+AimFloatText.TextSize = 11
+
+local ScrollFrame = Instance.new("ScrollingFrame")
+ScrollFrame.Parent = MainFrame
+ScrollFrame.BackgroundTransparency = 1
+ScrollFrame.Position = UDim2.new(0, 0, 0, 45)
+ScrollFrame.Size = UDim2.new(1, 0, 1, -45)
+ScrollFrame.CanvasSize = UDim2.new(0, 0, 0, 350)
+ScrollFrame.ScrollBarThickness = 4
+ScrollFrame.ScrollBarImageColor3 = Color3.fromRGB(0, 120, 215)
+
+local function CreateToggle(name, text, position)
+    local frame = Instance.new("Frame")
+    frame.Name = name
+    frame.Parent = ScrollFrame
+    frame.BackgroundColor3 = Color3.fromRGB(0, 80, 140)
+    frame.Position = position
+    frame.Size = UDim2.new(0.9, 0, 0, 42)
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 7)
+    corner.Parent = frame
+
+    local label = Instance.new("TextLabel")
+    label.Parent = frame
+    label.BackgroundTransparency = 1
+    label.Position = UDim2.new(0.05, 0, 0, 0)
+    label.Size = UDim2.new(0.62, 0, 1, 0)
+    label.Font = Enum.Font.GothamBold
+    label.Text = text
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.TextSize = 13
+    label.TextXAlignment = Enum.TextXAlignment.Left
+
+    local toggle = Instance.new("TextButton")
+    toggle.Parent = frame
+    toggle.BackgroundColor3 = Color3.fromRGB(0, 60, 110)
+    toggle.Position = UDim2.new(0.69, 0, 0.18, 0)
+    toggle.Size = UDim2.new(0.26, 0, 0.64, 0)
+    toggle.Font = Enum.Font.GothamBold
+    toggle.Text = "OFF"
+    toggle.TextColor3 = Color3.fromRGB(255, 80, 80)
+    toggle.TextSize = 11
+
+    local toggleCorner = Instance.new("UICorner")
+    toggleCorner.CornerRadius = UDim.new(0, 5)
+    toggleCorner.Parent = toggle
+    return toggle, label
+end
+
+local function CreateInput(name, labelText, position, defaultValue)
+    local frame = Instance.new("Frame")
+    frame.Name = name
+    frame.Parent = ScrollFrame
+    frame.BackgroundColor3 = Color3.fromRGB(0, 80, 140)
+    frame.Position = position
+    frame.Size = UDim2.new(0.9, 0, 0, 42)
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 7)
+    corner.Parent = frame
+
+    local label = Instance.new("TextLabel")
+    label.Parent = frame
+    label.BackgroundTransparency = 1
+    label.Position = UDim2.new(0.05, 0, 0, 0)
+    label.Size = UDim2.new(0.52, 0, 1, 0)
+    label.Font = Enum.Font.GothamBold
+    label.Text = labelText
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.TextSize = 12
+    label.TextXAlignment = Enum.TextXAlignment.Left
+
+    local input = Instance.new("TextBox")
+    input.Parent = frame
+    input.BackgroundColor3 = Color3.fromRGB(0, 100, 180)
+    input.Position = UDim2.new(0.59, 0, 0.18, 0)
+    input.Size = UDim2.new(0.36, 0, 0.64, 0)
+    input.Font = Enum.Font.Gotham
+    input.Text = tostring(defaultValue)
+    input.TextColor3 = Color3.fromRGB(255, 255, 255)
+    input.TextSize = 13
+    input.ClearTextOnFocus = false
+
+    local inputCorner = Instance.new("UICorner")
+    inputCorner.CornerRadius = UDim.new(0, 5)
+    inputCorner.Parent = input
+    return input
+end
+
+local function CreateSectionLabel(text, position)
+    local label = Instance.new("TextLabel")
+    label.Parent = ScrollFrame
+    label.BackgroundTransparency = 1
+    label.Position = position
+    label.Size = UDim2.new(0.9, 0, 0, 22)
+    label.Font = Enum.Font.GothamBold
+    label.Text = text
+    label.TextColor3 = Color3.fromRGB(100, 200, 255)
+    label.TextSize = 12
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    return label
+end
+
+local yPos = 10
+CreateSectionLabel("⚙️ TÍNH NĂNG", UDim2.new(0.05, 0, 0, yPos))
+yPos = yPos + 28
+local AimToggle = CreateToggle("AimToggle", "🎯 Aim Assist", UDim2.new(0.05, 0, 0, yPos))
+yPos = yPos + 48
+local FriendCheckToggle = CreateToggle("FriendCheckToggle", "🤝 Friend Check", UDim2.new(0.05, 0, 0, yPos))
+yPos = yPos + 48
+
+CreateSectionLabel("🔧 CÀI ĐẶT", UDim2.new(0.05, 0, 0, yPos))
+yPos = yPos + 28
+local AllyInput = CreateInput("AllyInput", "👥 Ally (phẩy):", UDim2.new(0.05, 0, 0, yPos), CONFIG.AllyNames)
+yPos = yPos + 48
+local RangeInput = CreateInput("RangeInput", "📏 Bubble Size:", UDim2.new(0.05, 0, 0, yPos), CONFIG.Range)
+yPos = yPos + 48
+local BubbleInput = CreateInput("BubbleInput", "💧 Bubble:", UDim2.new(0.05, 0, 0, yPos), CONFIG.BubbleTransparency)
+yPos = yPos + 54
+
+local Credit = Instance.new("TextLabel")
+Credit.Parent = ScrollFrame
+Credit.BackgroundTransparency = 1
+Credit.Position = UDim2.new(0, 0, 0, yPos)
+Credit.Size = UDim2.new(1, 0, 0, 22)
+Credit.Font = Enum.Font.GothamBold
+Credit.Text = "Allies: " .. CONFIG.AllyNames
+Credit.TextColor3 = Color3.fromRGB(150, 200, 255)
+Credit.TextSize = 10
+
+ScrollFrame.CanvasSize = UDim2.new(0, 0, 0, yPos + 30)
+
+local BubblePart = Instance.new("Part")
+BubblePart.Name = "AimRangeBubble"
+BubblePart.Shape = Enum.PartType.Ball
+BubblePart.Material = Enum.Material.ForceField
+BubblePart.Size = Vector3.new(CONFIG.Range * 2, CONFIG.Range * 2, CONFIG.Range * 2)
+BubblePart.Color = CONFIG.BubbleColor
+BubblePart.Transparency = 1
+BubblePart.CanCollide = false
+BubblePart.Anchored = true
+BubblePart.CastShadow = false
+BubblePart.Parent = workspace
+
+local function SetAimState(state)
+    isAiming = state
+    AimToggle.Text = isAiming and "ON" or "OFF"
+    AimToggle.TextColor3 = isAiming and Color3.fromRGB(80, 255, 80) or Color3.fromRGB(255, 80, 80)
+    AimToggle.BackgroundColor3 = isAiming and Color3.fromRGB(0, 120, 80) or Color3.fromRGB(0, 60, 110)
+
+    AimFloatText.Text = isAiming and "AIM\nON" or "AIM\nOFF"
+    AimFloatText.TextColor3 = isAiming and Color3.fromRGB(80, 255, 80) or Color3.fromRGB(255, 80, 80)
+    AimFloatStroke.Color = isAiming and Color3.fromRGB(80, 255, 80) or Color3.fromRGB(255, 80, 80)
+
+    BubblePart.Transparency = isAiming and CONFIG.BubbleTransparency or 1
+end
+
+AimToggle.MouseButton1Click:Connect(function()
+    SetAimState(not isAiming)
+end)
+
+AimFloatBtn.MouseButton1Click:Connect(function()
+    SetAimState(not isAiming)
+end)
+
+FriendCheckToggle.MouseButton1Click:Connect(function()
+    CONFIG.FriendCheckEnabled = not CONFIG.FriendCheckEnabled
+    FriendCheckToggle.Text = CONFIG.FriendCheckEnabled and "ON" or "OFF"
+    FriendCheckToggle.TextColor3 = CONFIG.FriendCheckEnabled and Color3.fromRGB(80, 255, 80) or Color3.fromRGB(255, 80, 80)
+    FriendCheckToggle.BackgroundColor3 = CONFIG.FriendCheckEnabled and Color3.fromRGB(0, 120, 80) or Color3.fromRGB(0, 60, 110)
+    if CONFIG.FriendCheckEnabled then
+        for _, player in ipairs(Players:GetPlayers()) do
+            CheckFriendAsync(player)
+        end
+    end
+end)
+
+AllyInput.FocusLost:Connect(function()
+    local newAllyText = AllyInput.Text:gsub("%s+", "")
+    CONFIG.AllyNames = newAllyText
+    AllyInput.Text = CONFIG.AllyNames
+    Credit.Text = "Allies: " .. (CONFIG.AllyNames ~= "" and CONFIG.AllyNames or "None")
+end)
+
+RangeInput.FocusLost:Connect(function()
+    local newRange = tonumber(RangeInput.Text)
+    if newRange and newRange > 0 then
+        CONFIG.Range = newRange
+        BubblePart.Size = Vector3.new(newRange * 2, newRange * 2, newRange * 2)
+    else
+        RangeInput.Text = tostring(CONFIG.Range)
+    end
+end)
+
+BubbleInput.FocusLost:Connect(function()
+    local v = tonumber(BubbleInput.Text)
+    if v and v >= 0 and v <= 1 then
+        CONFIG.BubbleTransparency = v
+        if isAiming then
+            BubblePart.Transparency = v
+        end
+    else
+        BubbleInput.Text = tostring(CONFIG.BubbleTransparency)
+    end
+end)
+
+local function GetClosestEnemy(searchRange)
+    if not cachedCharacter or not cachedRootPart then return nil end
+    local closestPlayer = nil
+    local shortestDistance = searchRange
+    local myPosition = cachedRootPart.Position
+    local allies = ParseAllyNames()
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local isSkipped = false
+
+            for _, allyName in ipairs(allies) do
+                if player.Name == allyName then
+                    isSkipped = true
+                    break
+                end
+            end
+
+            if not isSkipped and CONFIG.FriendCheckEnabled then
+                if friendCache[player.UserId] == nil then
+                    CheckFriendAsync(player)
+                elseif friendCache[player.UserId] == true then
+                    isSkipped = true
+                end
+            end
+
+            if not isSkipped then
+                local char = player.Character
+                if char then
+                    local humanoid = char:FindFirstChild("Humanoid")
+                    local root = char:FindFirstChild("HumanoidRootPart")
+                    if humanoid and humanoid.Health > 0 and root then
+                        local distance = (root.Position - myPosition).Magnitude
+                        if distance < shortestDistance then
+                            shortestDistance = distance
+                            closestPlayer = char
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return closestPlayer
+end
+
+local function UpdateCharacterCache()
+    cachedCharacter = LocalPlayer.Character
+    if cachedCharacter then
+        cachedRootPart = cachedCharacter:FindFirstChild("HumanoidRootPart")
+    else
+        cachedRootPart = nil
+    end
+end
+
+LocalPlayer.CharacterAdded:Connect(function()
+    task.wait(0.1)
+    UpdateCharacterCache()
+end)
+
+UpdateCharacterCache()
+
+local lastUpdate = tick()
+local updateInterval = 0.016
+
+RunService.RenderStepped:Connect(function()
+    local currentTime = tick()
+
+    if not cachedCharacter or not cachedRootPart or not cachedRootPart.Parent then
+        UpdateCharacterCache()
+        if not cachedRootPart then
+            BubblePart.Position = Vector3.new(0, -1000, 0)
+            return
+        end
+    end
+
+    BubblePart.Position = cachedRootPart.Position
+
+    if isAiming and currentTime - lastUpdate >= updateInterval then
+        lastUpdate = currentTime
+        local target = GetClosestEnemy(CONFIG.Range + 5)
+        if target and target:FindFirstChild("HumanoidRootPart") then
+            local targetPos = target.HumanoidRootPart.Position
+            local myPos = cachedRootPart.Position
+            cachedRootPart.CFrame = CFrame.lookAt(myPos, Vector3.new(targetPos.X, myPos.Y, targetPos.Z))
+        end
+    end
+end)
